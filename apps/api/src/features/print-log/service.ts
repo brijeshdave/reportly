@@ -6,11 +6,15 @@ import {
   ERROR_CODES,
   type FieldErrors,
   type LoggedPrinter,
+  type MeterSource,
   PERMISSIONS,
+  type Permission,
+  type PrintLogSettings,
   type PrintSheet,
   type PrintSummary,
   type SavePrintSheet,
   addDays,
+  can,
   civilDay,
   daysApart,
   expectedDays,
@@ -20,14 +24,19 @@ import {
 import {
   assertDayOpen,
   getDailyLogSettings,
+  getPrintLogSettings,
   logRights,
   runDailyLogReminders,
+  saveDailyLogSettings,
   systemContext,
 } from "@/core/daily-log.js";
+import { buildAuthContext } from "@/core/auth/context.js";
+import { MAY_NOT_RESET } from "@/core/counter.js";
 import { AppError } from "@/core/errors.js";
 import { isFeatureOn } from "@/core/settings/features.js";
-import { endOfDayIn, timezoneFor, todayFor } from "@/core/timezone.js";
+import { endOfDayIn, startOfDayIn, timezoneFor, todayFor } from "@/core/timezone.js";
 import { notify } from "@/core/queue/notifications.js";
+import { holdersOfPermissionAnywhere } from "@/features/notifications/audience-repo.js";
 import * as repo from "@/features/print-log/repo.js";
 
 const invalid = (message: string, fields?: FieldErrors) =>
@@ -111,6 +120,10 @@ export async function sheet(
               reset: reading.source === "reset",
               note: reading.note,
               readByName: reading.readByName,
+              enteredAt: reading.createdAt.toISOString(),
+              correctedByName: reading.correctedByName,
+              correctedAt: reading.correctedAt?.toISOString() ?? null,
+              source: reading.source as MeterSource,
               editable: may.open && may.editable(reading.readBy),
             }
           : null,
@@ -143,6 +156,7 @@ export async function saveSheet(
   const at = await momentFor(companyId, day, today);
   const around = await repo.neighbours(ids, day, at);
 
+  const mayReset = can(ctx, PERMISSIONS.DEVICE_METER_RESET);
   const problems: FieldErrors = {};
   for (const entry of entries) {
     const say = (message: string) => {
@@ -157,11 +171,17 @@ export async function saveSheet(
       say("Already recorded. Only somebody who may correct readings can change it.");
       continue;
     }
+    if (entry.reset && current?.source !== "reset" && !mayReset) {
+      say(MAY_NOT_RESET);
+      continue;
+    }
     const { before, after } = around.get(entry.deviceId) ?? {};
     if (before && entry.pages < before.pages && !entry.reset) {
       say(
         `Lower than the last reading of ${before.pages.toLocaleString("en-US")}. ` +
-          "If the printer was replaced or cleared, tick Counter reset.",
+          (mayReset
+            ? "If the printer was replaced or cleared, tick Counter reset."
+            : "If the printer was replaced or cleared, ask a print log administrator to enter it."),
       );
     } else if (after && after.source !== "reset" && entry.pages > after.pages) {
       say(`Higher than the ${after.pages.toLocaleString("en-US")} it read afterwards.`);
@@ -192,6 +212,13 @@ export async function removeReading(ctx: AuthContext, companyId: string, id: str
   const mine = await repo.listPrinters(ctx, companyId);
   if (!reading || !mine.some((p) => p.deviceId === reading.deviceId)) {
     throw new AppError(404, ERROR_CODES.NOT_FOUND, "Reading not found");
+  }
+  if (await repo.restsOnReading(id)) {
+    throw new AppError(
+      409,
+      ERROR_CODES.CONFLICT,
+      "A cartridge's page count uses this counter, so it cannot be removed. Correct the number instead.",
+    );
   }
   await repo.deleteReading(id);
   return { deviceId: reading.deviceId, day: reading.logDay, pages: reading.pages };
@@ -320,28 +347,168 @@ export async function summary(
   };
 }
 
-/** Tell the people who read printers which are still to do today. */
-async function remind(companyId: string, day: string): Promise<void> {
-  const list = await repo.listPrinters(systemContext(companyId), companyId);
-  const read = await repo.readingsOn(
-    list.map((p) => p.deviceId),
-    day,
+/* ---------------------------------- entries --------------------------------- */
+
+export interface Entry extends repo.EntryRow {
+  /** Since the entry before it. Null for the first, and where the counter started again. */
+  printed: number | null;
+  /** Typed after the day it stands for. */
+  late: boolean;
+  /** The day it stands for. */
+  day: string;
+}
+
+/** Every counter typed in a span: the daily sheet, cartridge changes and device pages. */
+export async function entries(
+  ctx: AuthContext,
+  companyId: string,
+  from: string,
+  to: string,
+  filter: repo.SeriesFilter = {},
+): Promise<Entry[]> {
+  const timeZone = await timezoneFor(companyId);
+  const rows = await repo.entriesBetween(
+    ctx,
+    companyId,
+    startOfDayIn(from, timeZone),
+    startOfDayIn(addDays(to, 1), timeZone),
+    filter,
   );
-  const left = list.filter((p) => !read.some((r) => r.deviceId === p.deviceId));
-  if (left.length === 0) return;
-  const named = left.slice(0, 5).map((p) => p.name);
-  await notify({
-    type: "print-log.missing",
+  return rows.map((row) => {
+    const day = row.logDay ?? civilDay(row.readAt, timeZone);
+    return {
+      ...row,
+      day,
+      late: civilDay(row.createdAt, timeZone) > day,
+      printed:
+        row.before === null || row.source === "reset" || row.pages < row.before
+          ? null
+          : row.pages - row.before,
+    };
+  });
+}
+
+/* --------------------------------- reminders -------------------------------- */
+
+type Unread = Awaited<ReturnType<typeof repo.listPrinters>>[number];
+
+async function unread(ctx: AuthContext, companyId: string, day: string): Promise<Unread[]> {
+  const list = await repo.listPrinters(ctx, companyId);
+  const read = new Set(
+    (
+      await repo.readingsOn(
+        list.map((p) => p.deviceId),
+        day,
+      )
+    ).map((r) => r.deviceId),
+  );
+  return list.filter((p) => !read.has(p.deviceId));
+}
+
+function tell(
+  type: string,
+  companyId: string,
+  userIds: string[],
+  left: Unread[],
+  still = "",
+): Promise<void> {
+  const named = left
+    .slice(0, 5)
+    .map((p) => (p.locationName ? `${p.name} (${p.locationName})` : p.name));
+  return notify({
+    type,
     companyId,
     actorUserId: null,
+    userIds,
     title:
       left.length === 1
-        ? `${named[0]} has no counter for today`
-        : `${left.length} printers have no counter for today`,
+        ? `${left[0]!.name} ${still}has no counter for today`
+        : `${left.length} printers ${still}have no counter for today`,
     body: left.length > 5 ? `${named.join(", ")} and ${left.length - 5} more.` : named.join(", "),
     link: "/print-log",
   });
 }
 
+/** People holding a permission here, each with the unread printers they can see. */
+async function tellHolders(
+  type: string,
+  permission: Permission,
+  companyId: string,
+  day: string,
+  only: (printer: Unread) => boolean = () => true,
+  still = "",
+): Promise<void> {
+  const groups = new Map<string, { userIds: string[]; left: Unread[] }>();
+  for (const userId of await holdersOfPermissionAnywhere(permission)) {
+    const ctx = await buildAuthContext(userId, companyId);
+    if (!can(ctx, permission)) continue;
+    const left = (await unread(ctx, companyId, day)).filter(only);
+    if (left.length === 0) continue;
+    // One message for everybody who would be sent the same one.
+    const key = left.map((p) => p.deviceId).join();
+    const group = groups.get(key) ?? { userIds: [], left };
+    group.userIds.push(userId);
+    groups.set(key, group);
+  }
+  for (const { userIds, left } of groups.values())
+    await tell(type, companyId, userIds, left, still);
+}
+
+const remind = (companyId: string, day: string) =>
+  tellHolders("print-log.missing", PERMISSIONS.PRINT_LOG_LOG, companyId, day);
+
+/** Tell each site's managers about their sites, and the administrators about the rest. */
+async function tellManagers(companyId: string, day: string): Promise<void> {
+  const left = await unread(systemContext(companyId), companyId, day);
+  if (left.length === 0) return;
+  const sites = new Map<string, Set<string>>();
+  const managed = new Set<string>();
+  for (const { locationId, userId } of await repo.siteManagers(companyId)) {
+    sites.set(userId, (sites.get(userId) ?? new Set()).add(locationId));
+    managed.add(locationId);
+  }
+  for (const [userId, mine] of sites) {
+    const theirs = left.filter((p) => p.locationId !== null && mine.has(p.locationId));
+    if (theirs.length > 0) {
+      await tell("print-log.overdue", companyId, [userId], theirs, "still ");
+    }
+  }
+  const nobodys = (p: Unread) => p.locationId === null || !managed.has(p.locationId);
+  if (left.some(nobodys)) {
+    const admins = PERMISSIONS.PRINT_LOG_MANAGE;
+    await tellHolders("print-log.overdue", admins, companyId, day, nobodys, "still ");
+  }
+}
+
+/** Tell the head of the chosen department, or the administrators where it has none. */
+async function tellHead(companyId: string, day: string): Promise<void> {
+  const left = await unread(systemContext(companyId), companyId, day);
+  if (left.length === 0) return;
+  const { headDepartmentId } = await getPrintLogSettings(companyId);
+  const heads = headDepartmentId ? await repo.headsOf(companyId, headDepartmentId) : [];
+  if (heads.length > 0) {
+    await tell("print-log.escalated", companyId, heads, left, "still ");
+    return;
+  }
+  const admins = PERMISSIONS.PRINT_LOG_MANAGE;
+  await tellHolders("print-log.escalated", admins, companyId, day, undefined, "still ");
+}
+
 export const runPrintLogReminders = (now?: Date) =>
-  runDailyLogReminders("print", "printLog", remind, now);
+  runDailyLogReminders("print", "printLog", remind, now, {
+    manager: tellManagers,
+    head: tellHead,
+  });
+
+export async function saveSettings(
+  companyId: string,
+  input: PrintLogSettings,
+): Promise<PrintLogSettings> {
+  const { headDepartmentId } = input;
+  if (headDepartmentId && !(await repo.isDepartmentOf(companyId, headDepartmentId))) {
+    const message = "Choose a department of this company.";
+    throw invalid(message, { headDepartmentId: message });
+  }
+  await saveDailyLogSettings(companyId, "print", input);
+  return input;
+}

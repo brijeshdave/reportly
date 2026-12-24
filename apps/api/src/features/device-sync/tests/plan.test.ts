@@ -23,6 +23,7 @@ const config = {
   fieldMap: DEFAULT_SYNC_MAP,
   companies: [] as string[],
   categories: [] as string[],
+  updateOnly: [] as string[],
   createNew: true,
   missing: "flag" as "flag" | "deactivate",
   newTypesDepartmentId: null as string | null,
@@ -45,6 +46,7 @@ const device = (over: Partial<PlanDevice>): PlanDevice => ({
   status: "active",
   externalId: null,
   used: false,
+  counted: false,
   ...over,
 });
 const changed = (item: SyncItem | undefined) =>
@@ -248,6 +250,88 @@ describe("planSync", () => {
       { ...config, companies: ["rayzon solar"] },
     );
     expect(counts.create).toBe(1);
+  });
+});
+
+describe("a sync that must not hurt what it was not asked about", () => {
+  const all = { ...config, removeOthers: true, missing: "deactivate" as const };
+
+  it("leaves alone everything outside the categories chosen", () => {
+    const devices = [
+      device({ id: "linked", assetTag: "P-1", externalId: 2, typeId: "t-printer-it" }),
+      device({ id: "tagged", assetTag: "P-2", identifier: "9", typeId: "t-switch" }),
+      device({ id: "other-type", assetTag: "P-3", identifier: "8", typeId: "t-printer-hr" }),
+      device({ id: "untyped", assetTag: "P-4", identifier: "7" }),
+      device({ id: "old-switch", assetTag: "P-5", identifier: "6", typeId: "t-switch" }),
+    ];
+    const { items } = planSync(
+      [
+        asset(2, { name: "Printer", asset_tag: "P-1", category: "Printer" }),
+        asset(3, { name: "Tagged", asset_tag: "P-2", category: "Printer" }),
+      ],
+      devices,
+      lookups,
+      { ...all, categories: ["Switch"] },
+    );
+    // Only the one of the chosen kind that Snipe-IT really does not have.
+    expect(items.map((i) => [i.deviceId, i.action])).toEqual([["old-switch", "remove"]]);
+  });
+
+  it("only updates a printer with counters, never its type or status", () => {
+    const printer = device({
+      ...{ id: "printer", name: "Old name", assetTag: "P-1", typeId: "t-switch" },
+      ...{ used: true, counted: true },
+    });
+    const { items, counts } = planSync(
+      [
+        asset(1, {
+          ...{ name: "New name", asset_tag: "P-1", category: "Printer", location: "Kosamba" },
+          ...{ "custom:Department (Asset)": "IT", status_type: "archived" },
+        }),
+      ],
+      [printer],
+      lookups,
+      all,
+    );
+    expect(items[0]).toMatchObject({ action: "update", updateOnly: true, problems: [] });
+    expect(changed(items[0])).toEqual({
+      name: "New name",
+      locationId: "l-kos",
+      departmentId: "d-it",
+    });
+    expect(counts.updateOnly).toBe(1);
+  });
+
+  it("never removes or retires one, wherever it has gone", () => {
+    const counted = { used: true, counted: true };
+    const { items } = planSync(
+      [],
+      [
+        device({ id: "typed-in", ...counted }),
+        device({ id: "synced", assetTag: "X", externalId: 5, ...counted }),
+      ],
+      lookups,
+      all,
+    );
+    expect(items.map((i) => [i.deviceId, i.action, i.changes])).toEqual([
+      ["synced", "missing", []],
+    ]);
+  });
+
+  it("adds nothing in a category that is only kept up to date", () => {
+    const { items } = planSync(
+      [
+        asset(1, { name: "P9", asset_tag: "P-9", category: "Printer" }),
+        asset(2, { name: "SW9", asset_tag: "S-9", category: "Switch" }),
+      ],
+      [device({ id: "p", assetTag: "P-1", typeId: "t-printer-it" })],
+      lookups,
+      { ...all, updateOnly: ["printer"] },
+    );
+    expect(items.map((i) => [i.label, i.action])).toEqual([
+      ["P9", "skip"],
+      ["SW9", "create"],
+    ]);
   });
 });
 

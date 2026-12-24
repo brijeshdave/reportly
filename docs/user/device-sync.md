@@ -20,11 +20,26 @@ On the **Setup** tab:
 3. **Fields.** Choose which Snipe-IT field fills each of yours. Custom fields are in
    the list too. For each, decide whether **Snipe-IT wins** or it should **only fill if
    empty**.
+4. **Only update these categories.** Choose your printers here. See below.
 
 Sites and departments are only ever matched to ones Reportly already has. Types can be
 created: choose a department under **Create missing types in**, and a Snipe-IT category
 with no matching type becomes a new one there. A new type keeps the cartridges its
 printers already took.
+
+## Keeping printers safe
+
+Printers carry cartridges and counters, so a sync treats them with more care.
+
+- **Choose the categories** to sync. Every device outside them is left exactly as it is.
+- **Only update these categories** lists the ones Snipe-IT may bring up to date and nothing
+  more. The sync can change a device's name, asset ID, serial, site and department. It never
+  adds or removes one, changes its type, or makes it inactive.
+- **A device with cartridges, counters or a place on the print log** is always treated this
+  way, whether or not its category is chosen.
+
+The preview marks these **Update only**, and the list can be filtered to show just them.
+Check it before the first sync.
 
 ## Matching names
 
@@ -36,8 +51,9 @@ made before the change can no longer be applied, so preview again.
 ## Starting again from Snipe-IT
 
 Tick **Remove devices that are not in Snipe-IT** before previewing. The preview lists
-every device that would go. A device with journal entries, downtime, tags, cartridges or
-readings is kept and marked inactive, so its history stays. The daily run never removes
+every device that would go. A device with journal entries, downtime or tags is kept and
+marked inactive, so its history stays. Printers with cartridges or counters, and devices
+outside the categories chosen, are left alone. The daily run never removes
 anything. **Undo this sync** brings removed devices back.
 
 ## Running one

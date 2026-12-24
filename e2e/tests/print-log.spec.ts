@@ -56,9 +56,50 @@ test("a printer's daily counters become pages", async ({ page }) => {
   await expect(page.getByText("250", { exact: true })).toBeVisible();
   await page.screenshot({ path: "test-results/print-log-sheet.png", fullPage: true });
 
+  // The device's own page knows it has been read, and does not ask again.
+  await page.goto("/devices");
+  await page.getByRole("link", { name }).first().click();
+  await expect(page.getByText(/Read today: 1,250/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Record another" })).toBeVisible();
+  await page.getByText(/Read today: 1,250/).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: "test-results/print-log-device.png", fullPage: true });
+  await page.goto("/print-log");
+
   await page.getByRole("tab", { name: "Graphs" }).click();
   await expect(page.getByText("Busiest printers")).toBeVisible();
   await expect(page.getByText("Pages printed", { exact: true })).toBeVisible();
   await page.waitForTimeout(1200); // the lines draw themselves in
   await page.screenshot({ path: "test-results/print-log-graphs.png", fullPage: true });
+});
+
+test("missing counters go to the site manager, then the head of a department", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto("/");
+  await page.getByLabel("Active company").selectOption({ index: 1 });
+
+  await page.goto("/print-log?tab=setup");
+  await page.getByLabel("Remind people at").selectOption("11");
+  await page.getByLabel("Then tell the site manager").selectOption("2");
+  await page.getByLabel("Then tell the head of department").selectOption("3");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText(/department/i).first()).toBeVisible();
+  await page.screenshot({ path: "test-results/print-log-times.png", fullPage: true });
+  const department = page.getByLabel(/Head of which department/);
+  await department.selectOption({ index: 1 });
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Saved.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Then tell the head of department")).toHaveValue("3");
+
+  // One person looks after a site, named on the site itself.
+  await page.goto("/companies");
+  await page.getByRole("table").getByRole("link").first().click();
+  await page.getByRole("tab", { name: /locations/i }).click();
+  await page
+    .getByRole("button", { name: /^Edit / })
+    .first()
+    .click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("Site managers")).toBeVisible();
+  await page.screenshot({ path: "test-results/site-managers.png", fullPage: true });
 });

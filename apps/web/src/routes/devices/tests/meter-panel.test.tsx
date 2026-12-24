@@ -28,6 +28,8 @@ let seq = 0;
 function reading(over: Partial<MeterReading> = {}): MeterReading {
   seq += 1;
   return {
+    correctedByName: null,
+    correctedAt: null,
     id: `r${seq}`,
     deviceId: "d1",
     pages: 1000,
@@ -93,6 +95,7 @@ beforeEach(() => vi.clearAllMocks());
 describe("the counter history", () => {
   it("shows the last reading and every one behind it", async () => {
     fetchDeviceMeter.mockResolvedValue({
+      today: null,
       last: reading({ pages: 12_600, source: "manual" }),
       readings: [reading({ pages: 10_000 }), reading({ pages: 12_600, source: "manual" })],
     });
@@ -107,6 +110,7 @@ describe("the counter history", () => {
 
   it("calls a reset a reset, rather than leaving it as another number", async () => {
     fetchDeviceMeter.mockResolvedValue({
+      today: null,
       last: reading({ pages: 300 }),
       readings: [
         reading({ pages: 12_000 }),
@@ -124,6 +128,7 @@ describe("the counter history", () => {
     // the display and waving the question away — the pattern that filled a live
     // register with impossible tours, invisible unless it is named.
     fetchDeviceMeter.mockResolvedValue({
+      today: null,
       last: reading({ pages: 80 }),
       readings: [
         reading({ pages: 5, source: "reset" }),
@@ -138,6 +143,7 @@ describe("the counter history", () => {
 
   it("does not nag about a single reset", async () => {
     fetchDeviceMeter.mockResolvedValue({
+      today: null,
       last: reading({ pages: 5 }),
       readings: [reading({ pages: 12_000 }), reading({ pages: 5, source: "reset" })],
     });
@@ -148,7 +154,7 @@ describe("the counter history", () => {
   });
 
   it("says a printer has never been read rather than showing nothing", async () => {
-    fetchDeviceMeter.mockResolvedValue({ last: null, readings: [] });
+    fetchDeviceMeter.mockResolvedValue({ today: null, last: null, readings: [] });
     renderPanel();
 
     expect(await screen.findByText("Never read.")).toBeInTheDocument();

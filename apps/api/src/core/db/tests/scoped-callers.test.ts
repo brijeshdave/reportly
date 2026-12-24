@@ -177,6 +177,8 @@ describe("location scoping is actually wired up", () => {
       // off — a membership, a schedule entry.
       "departmentUserLocations",
       "scheduleEntryLocations",
+      // Who manages a site: read through the site, which the caller was already allowed.
+      "locationManagers",
       // A catalogue. "Laser printer" is the same kind of thing at every plant, and
       // scoping the vocabulary would leave two sites unable to describe the same
       // machine by the same name.

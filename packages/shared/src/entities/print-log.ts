@@ -3,6 +3,8 @@
 // and the one piece of arithmetic that turns counters into pages.
 import { z } from "zod";
 
+import { METER_SOURCES } from "@/entities/part.js";
+
 export const logDaySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a day.");
 
 /** How far back somebody may fill in a day they missed without the correct permission. */
@@ -20,6 +22,39 @@ export const dailyLogSettingsSchema = z.object({
 });
 export type DailyLogSettings = z.infer<typeof dailyLogSettingsSchema>;
 export const DEFAULT_DAILY_LOG: DailyLogSettings = { days: [1, 2, 3, 4, 5, 6], remindAt: null };
+
+const graceSchema = z.number().int().min(1).max(12).nullable().default(null);
+
+/**
+ * The print log also says who hears next while a printer is still unread that day: its
+ * site's managers after one grace period, then the head of a chosen department.
+ */
+export const printLogSettingsSchema = dailyLogSettingsSchema
+  .extend({
+    /** Hours after the reminder. Null never tells them. */
+    managerAfter: graceSchema,
+    /** Hours after the site managers. */
+    headAfter: graceSchema,
+    headDepartmentId: z.guid().nullable().default(null),
+  })
+  .superRefine((v, ctx) => {
+    const issue = (path: string, message: string) =>
+      ctx.addIssue({ code: "custom", path: [path], message });
+    if (v.managerAfter !== null && v.remindAt === null) {
+      issue("managerAfter", "Choose when to remind people first.");
+    }
+    if (v.headAfter !== null && v.managerAfter === null) {
+      issue("headAfter", "Choose when to tell the site manager first.");
+    }
+    if (v.headAfter !== null && v.headDepartmentId === null) {
+      issue("headDepartmentId", "Whose head should be told?");
+    }
+    if ((v.remindAt ?? 0) + (v.managerAfter ?? 0) + (v.headAfter ?? 0) > 23) {
+      issue(v.headAfter === null ? "managerAfter" : "headAfter", "That runs past midnight.");
+    }
+  });
+export type PrintLogSettings = z.output<typeof printLogSettingsSchema>;
+export type SavePrintLogSettings = z.input<typeof printLogSettingsSchema>;
 
 const placeSchema = {
   deviceId: z.string(),
@@ -56,6 +91,12 @@ export const printSheetRowSchema = z.object({
       reset: z.boolean(),
       note: z.string().nullable(),
       readByName: z.string().nullable(),
+      /** When it was typed, which for a day filled in later is not the day itself. */
+      enteredAt: z.string(),
+      correctedByName: z.string().nullable(),
+      correctedAt: z.string().nullable(),
+      /** Where it was typed: this sheet, a cartridge change or the device's page. */
+      source: z.enum(METER_SOURCES),
       /** Whether the caller may change it. */
       editable: z.boolean(),
     })

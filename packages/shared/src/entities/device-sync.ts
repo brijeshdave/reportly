@@ -98,6 +98,11 @@ export const saveDeviceSyncSchema = z.object({
   companies: nameList.default([]),
   categories: nameList.default([]),
   /**
+   * Categories whose devices are only kept up to date: never added, removed, retired or
+   * given another type. A device with cartridges or counters is always treated so.
+   */
+  updateOnly: nameList.default([]),
+  /**
    * The department new device types are created in, for a category with no match.
    * Null creates none. Sites and departments are never created.
    */
@@ -182,6 +187,8 @@ export const syncItemSchema = z.object({
   unmatched: z.array(z.object({ target: z.enum(SYNC_LOOKUPS), name: z.string() })),
   /** True when this run is what paired the two, so restoring it can unpair them. */
   newlyMatched: z.boolean(),
+  /** Kept up to date only: its type and status are not the sync's to change. */
+  updateOnly: z.boolean().optional(),
   /** What a removed device had besides the mapped fields, so undoing brings it all back. */
   removed: z.object({ assetId: z.string().nullable(), createdAt: z.string() }).optional(),
   /** Set once applied: false means it was left alone, and `problems` says why. */
@@ -198,6 +205,7 @@ export const syncCountsSchema = z.object({
   skip: z.number().int(),
   /** Absent on runs made before removing was possible. */
   remove: z.number().int().default(0),
+  updateOnly: z.number().int().default(0),
   unmatched: z.number().int(),
 });
 export type SyncCounts = z.infer<typeof syncCountsSchema>;

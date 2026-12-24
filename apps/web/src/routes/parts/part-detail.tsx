@@ -39,6 +39,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 
 import { Can } from "@/components/can.js";
+import { CounterReset, ReadToday } from "@/components/counter-note.js";
 import { ConfirmDialog } from "@/components/confirm-dialog.js";
 import { ErrorAlert } from "@/components/ui/error-alert.js";
 import { useForm } from "@/hooks/use-form.js";
@@ -157,29 +158,27 @@ function DeployForm({ part, onDone }: { part: Part; onDone: () => void }) {
     enabled: deviceId !== "",
   });
   const lastRead = meter.data?.last ?? null;
+  const readToday = meter.data?.today ?? null;
 
   // What was last put in the box by this effect rather than by a person. Kept so
   // the prefill can be replaced when a fresher reading arrives and left alone the
   // moment somebody types over it.
   const prefilled = useRef<string | null>(null);
 
-  // Offered, not forced: somebody standing at the machine may read something else,
-  // and the point is that they start from the truth rather than from an empty box.
+  // Only today's: an older number left in the box would be saved as what the printer says
+  // now, and with the daily log on it would stand as the day's counter.
   //
-  // It follows the reading rather than only filling a blank, because the cached
-  // value can be out of date on the way in: open Install on a cartridge that has
-  // been in this printer before and React Query serves the reading from its last
-  // tour first, then refetches. Filling only when empty left that stale number in
-  // the box, and the save then refused it — for a figure nobody typed.
+  // It follows the reading rather than only filling a blank, because the cached value can
+  // be out of date on the way in and is refetched a moment later.
   useEffect(() => {
-    if (!lastRead) return;
+    if (!readToday) return;
     const untouched = meterStart === "" || meterStart === prefilled.current;
     if (!untouched) return;
-    const next = String(lastRead.pages);
+    const next = String(readToday.pages);
     if (meterStart === next) return;
     prefilled.current = next;
     form.set("meterStart", next);
-  }, [lastRead, meterStart, form]);
+  }, [readToday, meterStart, form]);
 
   const below =
     lastRead !== null && meterStart.trim() !== "" && Number(meterStart) < lastRead.pages;
@@ -243,6 +242,7 @@ function DeployForm({ part, onDone }: { part: Part; onDone: () => void }) {
             — or no device of a fitting type has been registered.
           </p>
         ) : null}
+        <ReadToday reading={readToday} />
         <Field
           label="Printer's page counter"
           error={form.errorFor("meterStart")}
@@ -268,21 +268,11 @@ function DeployForm({ part, onDone }: { part: Part; onDone: () => void }) {
             either the machine was changed — worth recording — or this is a
             misread, and asking outright is the difference between the two. */}
         {below ? (
-          <label className="flex items-start gap-2 rounded-xl border border-warning/30 bg-warning/10 p-3 text-sm">
-            <input
-              type="checkbox"
-              className="mt-0.5"
-              checked={meterReset}
-              onChange={(event) => form.set("meterReset", event.target.checked)}
-            />
-            <span>
-              The counter was reset, or this printer was replaced
-              <span className="mt-0.5 block text-xs text-muted-foreground">
-                {lastRead?.pages.toLocaleString()} was the last reading, and counters only go up.
-                Ticking this starts a new series, so the gap is not counted as pages printed.
-              </span>
-            </span>
-          </label>
+          <CounterReset
+            last={lastRead!.pages}
+            checked={meterReset}
+            onChange={(reset) => form.set("meterReset", reset)}
+          />
         ) : null}
         <Field label="Note" hint="Optional." error={form.errorFor("note")}>
           {(props) => <Input {...props} {...form.register("note")} />}
@@ -362,7 +352,15 @@ function ReturnForm({
     enabled: metered && Boolean(part.deviceId),
   });
   const lastRead = meter.data?.last ?? null;
+  const readToday = meter.data?.today ?? null;
   const { pages: typedPages, meterReset } = form.values;
+  // Once, and only into an empty box: somebody may clear it to say it was not read.
+  const offered = useRef(false);
+  useEffect(() => {
+    if (!metered || !readToday || offered.current) return;
+    offered.current = true;
+    if (typedPages === "") form.set("pages", String(readToday.pages));
+  }, [metered, readToday, typedPages, form]);
   const below =
     metered && lastRead !== null && typedPages.trim() !== "" && Number(typedPages) < lastRead.pages;
 
@@ -404,6 +402,7 @@ function ReturnForm({
             </Select>
           )}
         </Field>
+        {metered ? <ReadToday reading={readToday} /> : null}
         <Field
           label={metered ? "Printer's page counter" : "Pages printed this tour"}
           error={pagesError}
@@ -429,21 +428,11 @@ function ReturnForm({
         </Field>
         {/* Only once the number goes backwards — see the install form. */}
         {below ? (
-          <label className="flex items-start gap-2 rounded-xl border border-warning/30 bg-warning/10 p-3 text-sm">
-            <input
-              type="checkbox"
-              className="mt-0.5"
-              checked={meterReset}
-              onChange={(event) => form.set("meterReset", event.target.checked)}
-            />
-            <span>
-              The counter was reset, or this printer was replaced
-              <span className="mt-0.5 block text-xs text-muted-foreground">
-                {lastRead?.pages.toLocaleString()} was the last reading, and counters only go up.
-                Ticking this starts a new series, so the gap is not counted as pages printed.
-              </span>
-            </span>
-          </label>
+          <CounterReset
+            last={lastRead!.pages}
+            checked={meterReset}
+            onChange={(reset) => form.set("meterReset", reset)}
+          />
         ) : null}
 
         <Field

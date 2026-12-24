@@ -392,6 +392,8 @@ export const meterReadingSchema = z
     note: z.string().nullable(),
     readBy: z.string().nullable(),
     readByName: z.string().nullable(),
+    correctedByName: z.string().nullable(),
+    correctedAt: z.string().datetime().nullable(),
   })
   .merge(timestampsSchema);
 export type MeterReading = z.infer<typeof meterReadingSchema>;

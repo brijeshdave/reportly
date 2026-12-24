@@ -4,18 +4,16 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Printer, X } from "lucide-react";
 import { useState } from "react";
 
-import { DailyLogSettingsCard } from "@/components/daily-log-settings.js";
 import { DeviceFilter } from "@/components/device-filter.js";
 import { ErrorAlert } from "@/components/ui/error-alert.js";
 import { Alert, Select, Spinner } from "@/components/ui/form.js";
 import { Button, Card, EmptyState } from "@/components/ui/primitives.js";
 import { deviceHint } from "@/lib/device-hint.js";
+import { PrintLogTimes } from "@/routes/print-log/print-log-times.js";
 import {
   addLoggedPrinters,
   fetchLoggedPrinters,
-  fetchPrintLogSettings,
   removeLoggedPrinter,
-  savePrintLogSettings,
 } from "@/services/print-log.js";
 import { fetchDeviceTypes } from "@/services/vocabulary.js";
 
@@ -118,11 +116,7 @@ export function PrintSetup() {
           ))}
         </ul>
       </Card>
-      <DailyLogSettingsCard
-        queryKey={["print-log", "settings"]}
-        load={fetchPrintLogSettings}
-        save={savePrintLogSettings}
-      />
+      <PrintLogTimes />
     </div>
   );
 }

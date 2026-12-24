@@ -1,10 +1,10 @@
 // Author: Brijesh Dave <https://github.com/brijeshdave>
 // Location repository — the only code touching the locations table. Every query
 // is scoped to a company id so a caller can never reach another company's rows.
-import { type SQL, and, eq } from "drizzle-orm";
+import { type SQL, and, eq, inArray } from "drizzle-orm";
 
 import { db } from "@/core/db/index.js";
-import { locations, userLocations, users } from "@/core/db/schema.js";
+import { locationManagers, locations, userLocations, users } from "@/core/db/schema.js";
 
 export interface LocationRow {
   id: string;
@@ -67,6 +67,36 @@ export async function updateLocationName(
     .where(and(eq(locations.id, id), eq(locations.companyId, companyId)))
     .returning();
   return row ?? null;
+}
+
+export interface LocationManager {
+  id: string;
+  name: string;
+}
+
+/** Who manages each of these sites. */
+export async function managersOf(locationIds: string[]): Promise<Map<string, LocationManager[]>> {
+  const found = new Map<string, LocationManager[]>();
+  if (locationIds.length === 0) return found;
+  const rows = await db
+    .select({ locationId: locationManagers.locationId, id: users.id, name: users.name })
+    .from(locationManagers)
+    .innerJoin(users, eq(users.id, locationManagers.userId))
+    .where(inArray(locationManagers.locationId, locationIds))
+    .orderBy(users.name);
+  for (const { locationId, ...manager } of rows) {
+    found.set(locationId, [...(found.get(locationId) ?? []), manager]);
+  }
+  return found;
+}
+
+export async function setManagers(locationId: string, userIds: string[]): Promise<void> {
+  await db.transaction(async (tx) => {
+    await tx.delete(locationManagers).where(eq(locationManagers.locationId, locationId));
+    if (userIds.length > 0) {
+      await tx.insert(locationManagers).values(userIds.map((userId) => ({ locationId, userId })));
+    }
+  });
 }
 
 export async function updateLocationStatus(

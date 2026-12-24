@@ -38,6 +38,7 @@ const NO_COUNTS: SyncCounts = {
   missing: 0,
   skip: 0,
   remove: 0,
+  updateOnly: 0,
   unmatched: 0,
 };
 
@@ -82,6 +83,7 @@ export async function getConfig(companyId: string): Promise<DeviceSyncConfig> {
     fieldMap: DEFAULT_SYNC_MAP,
     companies: [],
     categories: [],
+    updateOnly: [],
     createNew: true,
     newTypesDepartmentId: null,
     missing: "flag",

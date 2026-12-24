@@ -5,12 +5,17 @@
 // cartridge has no count of its own — it moves between machines — so a tour's
 // pages are the difference between two readings of one printer, and the printer's
 // own output is the series. Both are read from here.
-import { and, asc, desc, eq, gte, lte } from "drizzle-orm";
+import type { MeterSource as SharedSource } from "@reportly/shared";
+import { and, asc, desc, eq, gte, isNull, lte, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
+import { correctReading } from "@/core/counter.js";
 import { db } from "@/core/db/index.js";
-import { deviceMeterReadings, users } from "@/core/db/schema.js";
+import { deviceMeterReadings, partPlacements, users } from "@/core/db/schema.js";
 
-export type MeterSource = "install" | "removal" | "manual" | "reset";
+const corrector = alias(users, "corrector");
+
+export type MeterSource = SharedSource;
 
 export interface MeterReading {
   id: string;
@@ -23,6 +28,9 @@ export interface MeterReading {
   readBy: string | null;
   /** Joined, because a history nobody is named in is hard to follow up. */
   readByName: string | null;
+  createdAt: Date;
+  correctedByName: string | null;
+  correctedAt: Date | null;
 }
 
 export interface NewReading {
@@ -31,6 +39,8 @@ export interface NewReading {
   pages: number;
   readAt?: Date;
   source: MeterSource;
+  /** The day this could be the counter for. Taken only if the day has none yet. */
+  logDay?: string | null;
   placementId?: string | null;
   note?: string | null;
   readBy?: string | null;
@@ -77,18 +87,20 @@ export async function readingsFor(
 }
 
 export async function recordReading(input: NewReading): Promise<string> {
+  const { logDay, readAt, ...rest } = input;
+  const values = { ...rest, ...(readAt ? { readAt } : {}) };
+  if (logDay) {
+    // Left to the unique index, so two people typing at once cannot both be the day's.
+    const [first] = await db
+      .insert(deviceMeterReadings)
+      .values({ ...values, logDay })
+      .onConflictDoNothing()
+      .returning({ id: deviceMeterReadings.id });
+    if (first) return first.id;
+  }
   const [row] = await db
     .insert(deviceMeterReadings)
-    .values({
-      companyId: input.companyId,
-      deviceId: input.deviceId,
-      pages: input.pages,
-      ...(input.readAt ? { readAt: input.readAt } : {}),
-      source: input.source,
-      placementId: input.placementId ?? null,
-      note: input.note ?? null,
-      readBy: input.readBy ?? null,
-    })
+    .values(values)
     .returning({ id: deviceMeterReadings.id });
   return row!.id;
 }
@@ -106,48 +118,66 @@ function selectReadings() {
       note: deviceMeterReadings.note,
       readBy: deviceMeterReadings.readBy,
       readByName: users.name,
+      createdAt: deviceMeterReadings.createdAt,
+      correctedByName: corrector.name,
+      correctedAt: deviceMeterReadings.correctedAt,
     })
     .from(deviceMeterReadings)
-    .leftJoin(users, eq(users.id, deviceMeterReadings.readBy));
+    .leftJoin(users, eq(users.id, deviceMeterReadings.readBy))
+    .leftJoin(corrector, eq(corrector.id, deviceMeterReadings.correctedBy));
 }
 
-function toReading(row: {
-  id: string;
-  deviceId: string;
-  pages: number;
-  readAt: Date;
-  source: string;
-  placementId: string | null;
-  note: string | null;
-  readBy: string | null;
-  readByName: string | null;
-}): MeterReading {
+function toReading(row: Omit<MeterReading, "source"> & { source: string }): MeterReading {
   return { ...row, source: row.source as MeterSource };
 }
 
 /**
- * Move the reading a tour recorded, so the printer's series says what the tour
- * says.
+ * Move the reading behind one end of a tour, so the printer's series, the daily log and
+ * any other tour resting on it say the same.
  *
- * Without this a correction would fix the tour and leave the series behind it
- * untouched, and the two page-count reports — one built on tours, one on the
- * series — would start disagreeing. They are meant to agree by construction.
- *
- * `null` deletes the reading rather than storing a nought: a reading nobody can
- * recall is no reading, and a zero would be read as a counter that said zero.
+ * `null` drops the reading rather than storing a nought: a reading nobody can recall is
+ * no reading, and a zero would be read as a counter that said zero. One that is also the
+ * day's entry, or another tour's, is only let go of: it was not this tour's to delete.
  */
 export async function correctReadingFor(
   placementId: string,
-  source: "install" | "removal",
+  end: "start" | "end",
   pages: number | null,
+  userId: string,
 ): Promise<void> {
-  const where = and(
-    eq(deviceMeterReadings.placementId, placementId),
-    eq(deviceMeterReadings.source, source),
-  );
-  if (pages === null) {
-    await db.delete(deviceMeterReadings).where(where);
+  const column = end === "start" ? "startReadingId" : "endReadingId";
+  const [tour] = await db
+    .select({ readingId: partPlacements[column] })
+    .from(partPlacements)
+    .where(eq(partPlacements.id, placementId));
+  if (!tour?.readingId) return;
+  if (pages !== null) {
+    await correctReading(tour.readingId, pages, userId);
     return;
   }
-  await db.update(deviceMeterReadings).set({ pages, updatedAt: new Date() }).where(where);
+  await db
+    .update(partPlacements)
+    .set({ [column]: null })
+    .where(eq(partPlacements.id, placementId));
+  await db.delete(deviceMeterReadings).where(
+    and(
+      eq(deviceMeterReadings.id, tour.readingId),
+      eq(deviceMeterReadings.placementId, placementId),
+      isNull(deviceMeterReadings.logDay),
+      sql`NOT EXISTS (SELECT 1 FROM part_placements p
+        WHERE ${tour.readingId}::uuid IN (p.start_reading_id, p.end_reading_id))`,
+    ),
+  );
+}
+
+/** Say which reading an end of a tour was taken from. */
+export async function linkReading(
+  placementId: string,
+  end: "start" | "end",
+  readingId: string,
+): Promise<void> {
+  await db
+    .update(partPlacements)
+    .set(end === "start" ? { startReadingId: readingId } : { endReadingId: readingId })
+    .where(eq(partPlacements.id, placementId));
 }

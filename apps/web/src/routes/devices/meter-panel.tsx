@@ -12,10 +12,17 @@
 // Readings taken on a round live here too, rather than only at a cartridge swap:
 // between two swaps a machine may print for months, and its output over any
 // shorter period cannot be worked out from swap readings alone.
-import { PERMISSIONS, formatDateTime, recordMeterReadingSchema } from "@reportly/shared";
+import {
+  PERMISSIONS,
+  type RecordMeterReading,
+  formatDateTime,
+  recordMeterReadingSchema,
+} from "@reportly/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 
 import { Can } from "@/components/can.js";
+import { CounterReset, ReadToday } from "@/components/counter-note.js";
 import { ErrorAlert } from "@/components/ui/error-alert.js";
 import { Alert, Field, Input, Spinner } from "@/components/ui/form.js";
 import { Badge, Button, Card } from "@/components/ui/primitives.js";
@@ -28,6 +35,7 @@ const SOURCE: Record<string, { label: string; tone: "neutral" | "brand" | "warni
   removal: { label: "Cartridge out", tone: "neutral" },
   manual: { label: "Read on a round", tone: "brand" },
   reset: { label: "Counter reset", tone: "warning" },
+  daily: { label: "Daily log", tone: "brand" },
 };
 
 export function MeterPanel({ deviceId }: { deviceId: string }) {
@@ -37,25 +45,32 @@ export function MeterPanel({ deviceId }: { deviceId: string }) {
     queryFn: () => fetchDeviceMeter(deviceId),
   });
 
+  const [again, setAgain] = useState(false);
+  const today = meter.data?.today ?? null;
   const readings = meter.data?.readings ?? [];
   const last = meter.data?.last ?? null;
   const resets = readings.filter((r) => r.source === "reset").length;
 
   const form = useForm({
-    schema: recordMeterReadingSchema.pick({ pages: true, note: true }),
-    initial: { pages: "", note: "" },
+    schema: recordMeterReadingSchema.pick({ pages: true, note: true, meterReset: true }),
+    initial: { pages: "", note: "", meterReset: false },
     toPayload: (v) => ({
       // Blank must stay blank rather than becoming nought: `Number("")` is 0, and
       // a counter reading of zero is a claim, not an empty box.
       pages: v.pages.trim() === "" ? NaN : Number(v.pages),
       ...(v.note.trim() ? { note: v.note.trim() } : {}),
+      ...(v.meterReset ? { meterReset: true } : {}),
     }),
-    submit: (input) => recordMeterReading(deviceId, input as { pages: number; note?: string }),
+    submit: (input) => recordMeterReading(deviceId, input as RecordMeterReading),
     onSuccess: async () => {
-      form.reset({ pages: "", note: "" });
+      form.reset({ pages: "", note: "", meterReset: false });
+      setAgain(false);
       await queryClient.invalidateQueries({ queryKey: ["devices", deviceId, "meter"] });
     },
   });
+
+  const typed = form.values.pages.trim();
+  const below = last !== null && typed !== "" && Number(typed) < last.pages;
 
   if (meter.isLoading) return <Spinner />;
   // Not an error state: a company that does not use the cartridge module has no
@@ -89,23 +104,41 @@ export function MeterPanel({ deviceId }: { deviceId: string }) {
       ) : null}
 
       <Can permission={PERMISSIONS.PARTS_DEPLOY}>
-        <form {...form.formProps} className="mt-4 flex flex-wrap items-end gap-3">
-          {form.formError ? <ErrorAlert error={form.formError} /> : null}
-          <div className="w-40">
-            <Field label="Reading now" error={form.errorFor("pages")}>
-              {(props) => <Input {...props} type="number" min="0" {...form.register("pages")} />}
-            </Field>
+        {today && !again ? (
+          <div className="mt-4 space-y-2">
+            <ReadToday reading={today} />
+            <Button variant="secondary" size="sm" onClick={() => setAgain(true)}>
+              Record another
+            </Button>
           </div>
-          <div className="min-w-40 flex-1">
-            <Field label="Note" error={form.errorFor("note")}>
-              {(props) => <Input {...props} {...form.register("note")} placeholder="Optional" />}
-            </Field>
-          </div>
-          <Button type="submit" size="sm" disabled={form.submitting}>
-            {form.submitting ? <Spinner /> : null}
-            Record
-          </Button>
-        </form>
+        ) : (
+          <form {...form.formProps} className="mt-4 flex flex-wrap items-end gap-3">
+            {form.formError ? <ErrorAlert error={form.formError} /> : null}
+            <div className="w-40">
+              <Field label="Reading now" error={form.errorFor("pages")}>
+                {(props) => <Input {...props} type="number" min="0" {...form.register("pages")} />}
+              </Field>
+            </div>
+            <div className="min-w-40 flex-1">
+              <Field label="Note" error={form.errorFor("note")}>
+                {(props) => <Input {...props} {...form.register("note")} placeholder="Optional" />}
+              </Field>
+            </div>
+            {below ? (
+              <div className="w-full">
+                <CounterReset
+                  last={last.pages}
+                  checked={form.values.meterReset}
+                  onChange={(reset) => form.set("meterReset", reset)}
+                />
+              </div>
+            ) : null}
+            <Button type="submit" size="sm" disabled={form.submitting}>
+              {form.submitting ? <Spinner /> : null}
+              Record
+            </Button>
+          </form>
+        )}
       </Can>
 
       {readings.length === 0 ? null : (
@@ -121,6 +154,12 @@ export function MeterPanel({ deviceId }: { deviceId: string }) {
                 <span className="text-muted-foreground">{formatDateTime(reading.readAt)}</span>
                 {reading.readByName ? (
                   <span className="text-muted-foreground">· {reading.readByName}</span>
+                ) : null}
+                {reading.correctedAt ? (
+                  <span className="w-full text-xs text-muted-foreground">
+                    Corrected by {reading.correctedByName ?? "somebody"},{" "}
+                    {formatDateTime(reading.correctedAt)}
+                  </span>
                 ) : null}
                 {reading.note ? (
                   <span className="w-full text-xs text-muted-foreground">{reading.note}</span>

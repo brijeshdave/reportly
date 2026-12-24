@@ -81,7 +81,8 @@ export function SyncRuns({ config }: { config: DeviceSyncConfig }) {
             <span>
               Remove devices that are not in Snipe-IT
               <span className="block text-muted-foreground">
-                One with journal entries, cartridges or readings is kept and marked inactive.
+                One with journal entries is kept and marked inactive. Printers with cartridges or
+                counters, and anything outside the categories you chose, are left alone.
               </span>
             </span>
           </label>
@@ -154,7 +155,7 @@ function RunDetail({
     queryFn: () => fetchSyncRun(id),
   });
   const [asking, setAsking] = useState<"apply" | "restore" | null>(null);
-  const [only, setOnly] = useState<SyncItem["action"] | "problems" | "all">("all");
+  const [only, setOnly] = useState<SyncItem["action"] | "problems" | "updateOnly" | "all">("all");
 
   const refresh = async () => {
     await queryClient.invalidateQueries({ queryKey: ["device-sync"] });
@@ -166,7 +167,13 @@ function RunDetail({
   const { counts, items, status, error } = run.data;
 
   const rows = items.filter(
-    (i) => only === "all" || (only === "problems" ? i.problems.length > 0 : i.action === only),
+    (i) =>
+      only === "all" ||
+      (only === "problems"
+        ? i.problems.length > 0
+        : only === "updateOnly"
+          ? i.updateOnly === true
+          : i.action === only),
   );
   const changes = items.filter(
     (i) => i.action !== "skip" && (i.changes.length > 0 || i.newlyMatched),
@@ -222,6 +229,7 @@ function RunDetail({
           >
             <option value="all">Everything</option>
             <option value="problems">Needs attention</option>
+            <option value="updateOnly">Printers and others only updated</option>
             {Object.entries(ACTION_LABELS).map(([action, label]) => (
               <option key={action} value={action}>
                 {label}
@@ -241,7 +249,12 @@ function RunDetail({
                 {rows.slice(0, SHOWN).map((item) => (
                   <tr key={`${item.externalId}:${item.deviceId}`} className="align-top">
                     <td className="py-2 pr-4 font-medium">{item.label}</td>
-                    <td className="whitespace-nowrap py-2 pr-4">{ACTION_LABELS[item.action]}</td>
+                    <td className="whitespace-nowrap py-2 pr-4">
+                      {ACTION_LABELS[item.action]}
+                      {item.updateOnly ? (
+                        <div className="text-xs text-muted-foreground">Update only</div>
+                      ) : null}
+                    </td>
                     <td className="space-y-0.5 py-2">
                       {(item.action === "remove" ? [] : item.changes).map((change) => (
                         <div key={change.target}>

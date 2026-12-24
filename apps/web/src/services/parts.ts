@@ -99,7 +99,9 @@ export const returnPart = (id: string, input: ReturnPart) =>
  * last one this cartridge happened to see somewhere else.
  */
 export const fetchDeviceMeter = (deviceId: string) =>
-  http.get<{ last: MeterReading | null; readings: MeterReading[] }>(`/devices/${deviceId}/meter`);
+  http.get<{ last: MeterReading | null; today: MeterReading | null; readings: MeterReading[] }>(
+    `/devices/${deviceId}/meter`,
+  );
 
 export const recordMeterReading = (deviceId: string, input: RecordMeterReading) =>
   http.post<MeterReading>(`/devices/${deviceId}/meter`, input);

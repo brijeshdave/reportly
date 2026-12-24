@@ -133,6 +133,20 @@ export function SyncSetup({ config }: { config: DeviceSyncConfig }) {
             />
           )}
         </Field>
+        <Field
+          label="Only update these categories"
+          hint="Their devices are never added, removed, made inactive or given another type. Choose your printers here. A device with cartridges or counters is always protected."
+        >
+          {(props) => (
+            <MultiSelect
+              {...props}
+              values={values.updateOnly}
+              onChange={(next) => form.set("updateOnly", next)}
+              options={choices(options.data?.categories, values.updateOnly)}
+              placeholder="None"
+            />
+          )}
+        </Field>
         <label className="flex items-center gap-2 text-sm">
           <input
             type="checkbox"

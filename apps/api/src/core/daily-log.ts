@@ -7,10 +7,12 @@ import {
   ERROR_CODES,
   LOG_BACKFILL_DAYS,
   type Permission,
+  type PrintLogSettings,
   can,
   dailyLogSettingsSchema,
   daysApart,
   isoWeekday,
+  printLogSettingsSchema,
 } from "@reportly/shared";
 import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 
@@ -49,45 +51,58 @@ export async function saveDailyLogSettings(
   return config;
 }
 
+/** The print log's own settings: the same, and who hears next. */
+export async function getPrintLogSettings(companyId: string): Promise<PrintLogSettings> {
+  const [found] = await db.select().from(dailyLogSettings).where(row(companyId, "print"));
+  return printLogSettingsSchema.parse(found?.config ?? DEFAULT_DAILY_LOG);
+}
+
+type Tell = (companyId: string, day: string) => Promise<void>;
+
 /**
- * Remind every company whose hour has come, once a day at most.
+ * Remind every company whose hour has come, once a day at most, and then the people
+ * above them while it is still not done.
  *
- * `remind` says what is missing and sends it; this only decides whether it is time.
+ * Each function says what is missing and sends it; this only decides whether it is time.
  * The day is claimed before sending, so two workers cannot both send, and a day with
- * nothing missing is claimed too: it is not looked at again an hour later.
+ * nothing missing is claimed too. One step is taken per run, in order: after an outage
+ * the site manager must not hear in the same minute as the people being reminded.
  */
 export async function runDailyLogReminders(
   log: DailyLog,
   feature: Parameters<typeof isFeatureOn>[0],
-  remind: (companyId: string, day: string) => Promise<void>,
+  remind: Tell,
   now = new Date(),
+  above: { manager?: Tell; head?: Tell } = {},
 ): Promise<{ checked: number }> {
   let checked = 0;
   const rows = await db.select().from(dailyLogSettings).where(eq(dailyLogSettings.log, log));
-  for (const { companyId, config } of rows) {
-    const { days, remindAt } = dailyLogSettingsSchema.parse(config);
-    if (remindAt === null || !(await isFeatureOn(feature, companyId))) continue;
-    const today = await todayFor(companyId, now);
-    if (!days.includes(isoWeekday(today))) continue;
-    // At or after, so a server that was down at the hour still gets to it.
-    if (hourIn(await timezoneFor(companyId), now) < remindAt) continue;
-    const claimed = await db
-      .update(dailyLogSettings)
-      .set({ remindedOn: today })
-      .where(
-        and(
-          row(companyId, log),
-          or(
-            isNull(dailyLogSettings.remindedOn),
-            lt(dailyLogSettings.remindedOn, sql`${today}::date`),
-          ),
-        ),
-      )
-      .returning({ log: dailyLogSettings.log });
-    if (claimed.length === 0) continue;
-    checked += 1;
+  for (const { companyId, config, ...told } of rows) {
     try {
-      await remind(companyId, today);
+      const { days, remindAt, managerAfter, headAfter } = printLogSettingsSchema.parse(config);
+      if (remindAt === null || !(await isFeatureOn(feature, companyId))) continue;
+      const today = await todayFor(companyId, now);
+      if (!days.includes(isoWeekday(today))) continue;
+      const managerAt = managerAfter === null ? null : remindAt + managerAfter;
+      const headAt = headAfter === null || managerAt === null ? null : managerAt + headAfter;
+      const next = (
+        [
+          { column: "remindedOn", at: remindAt, tell: remind },
+          { column: "managerToldOn", at: managerAt, tell: above.manager },
+          { column: "headToldOn", at: headAt, tell: above.head },
+        ] as const
+      ).find((step) => step.at !== null && step.tell && told[step.column] !== today);
+      // At or after, so a server that was down at the hour still gets to it.
+      if (!next || hourIn(await timezoneFor(companyId), now) < next.at!) continue;
+      const column = dailyLogSettings[next.column];
+      const claimed = await db
+        .update(dailyLogSettings)
+        .set({ [next.column]: today })
+        .where(and(row(companyId, log), or(isNull(column), lt(column, sql`${today}::date`))))
+        .returning({ log: dailyLogSettings.log });
+      if (claimed.length === 0) continue;
+      checked += 1;
+      await next.tell!(companyId, today);
     } catch (err) {
       // One company's failure is not a reason for the next to go unreminded.
       logger.error({ err, feature: log, companyId }, "Daily log reminder failed");

@@ -44,6 +44,7 @@ function location(overrides: Partial<Location> = {}): Location {
     companyId: COMPANY,
     name: "Depot",
     isRemote: false,
+    managers: [],
     status: "active",
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",
@@ -129,24 +130,24 @@ describe("rename", () => {
     const user = userEvent.setup({ delay: null });
     renderTab();
 
-    await user.click(await screen.findByRole("button", { name: "Rename Depot" }));
-    const dialog = screen.getByRole("dialog", { name: "Rename Depot" });
+    await user.click(await screen.findByRole("button", { name: "Edit Depot" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit Depot" });
 
     await user.clear(within(dialog).getByLabelText("Name"));
     await user.type(within(dialog).getByLabelText("Name"), "Depot North");
-    await user.click(within(dialog).getByRole("button", { name: "Save name" }));
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
 
-    expect(updateLocation).toHaveBeenCalledWith(COMPANY, "l1", "Depot North");
+    expect(updateLocation).toHaveBeenCalledWith(COMPANY, "l1", { name: "Depot North" });
   });
 
   it("cannot save an unchanged name", async () => {
     const user = userEvent.setup({ delay: null });
     renderTab();
 
-    await user.click(await screen.findByRole("button", { name: "Rename Depot" }));
-    const dialog = screen.getByRole("dialog", { name: "Rename Depot" });
+    await user.click(await screen.findByRole("button", { name: "Edit Depot" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit Depot" });
 
-    expect(within(dialog).getByRole("button", { name: "Save name" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
   });
 });
 
@@ -216,7 +217,7 @@ describe("the Remote location", () => {
     fetchCompanyLocations.mockResolvedValue([location({ name: "Remote", isRemote: true })]);
     renderTab();
 
-    expect(await screen.findByRole("button", { name: "Rename Remote" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Edit Remote" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Deactivate Remote" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Delete Remote" })).not.toBeInTheDocument();
   });

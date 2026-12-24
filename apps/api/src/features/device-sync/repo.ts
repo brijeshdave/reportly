@@ -28,6 +28,7 @@ import {
   locations,
   partModelCompatibility,
   partPlacements,
+  printLogPrinters,
   taggables,
   users,
 } from "@/core/db/schema.js";
@@ -70,6 +71,13 @@ const usedSql = (id: SQL | typeof devices.id) => sql<boolean>`(
   OR EXISTS (SELECT 1 FROM ${deviceMeterReadings} m WHERE m.device_id = ${id})
 )`;
 
+/** Whether page counts rest on it, which a sync could break without deleting anything. */
+const countedSql = (id: typeof devices.id) => sql<boolean>`(
+  EXISTS (SELECT 1 FROM ${partPlacements} p WHERE p.device_id = ${id})
+  OR EXISTS (SELECT 1 FROM ${deviceMeterReadings} m WHERE m.device_id = ${id})
+  OR EXISTS (SELECT 1 FROM ${printLogPrinters} l WHERE l.device_id = ${id})
+)`;
+
 export async function devicesToPlan(companyId: string): Promise<PlanDevice[]> {
   return db
     .select({
@@ -82,6 +90,7 @@ export async function devicesToPlan(companyId: string): Promise<PlanDevice[]> {
       departmentId: devices.departmentId,
       status: devices.status,
       used: usedSql(devices.id),
+      counted: countedSql(devices.id),
       externalId: deviceSyncLinks.externalId,
     })
     .from(devices)

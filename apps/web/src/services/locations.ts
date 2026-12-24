@@ -7,7 +7,7 @@
 // it is showing, which is not necessarily the one selected in the top-bar switcher
 // (and may be none at all, when "All companies" is chosen). So each call states
 // its company explicitly instead of relying on that selection.
-import type { Location } from "@reportly/shared";
+import type { Location, OrgPerson, UpdateLocation } from "@reportly/shared";
 
 import { download, http } from "@/services/http.js";
 
@@ -45,8 +45,17 @@ export function createLocation(companyId: string, name: string): Promise<Locatio
   return http.post<Location>("/locations", { name }, inCompany(companyId));
 }
 
-export function updateLocation(companyId: string, id: string, name: string): Promise<Location> {
-  return http.patch<Location>(`/locations/${id}`, { name }, inCompany(companyId));
+export function updateLocation(
+  companyId: string,
+  id: string,
+  input: UpdateLocation,
+): Promise<Location> {
+  return http.patch<Location>(`/locations/${id}`, input, inCompany(companyId));
+}
+
+/** The people of one company's departments, for choosing who manages a site. */
+export function fetchCompanyPeople(companyId: string): Promise<OrgPerson[]> {
+  return http.get<OrgPerson[]>("/departments/people", inCompany(companyId));
 }
 
 /** A group whose scope names a location or holds a role. */

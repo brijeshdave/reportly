@@ -4,7 +4,7 @@ import {
   PERMISSIONS,
   type Permission,
   addPrintersSchema,
-  dailyLogSettingsSchema,
+  printLogSettingsSchema,
   logDaySchema,
   loggedPrinterSchema,
   printSheetSchema,
@@ -16,7 +16,7 @@ import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 
 import { recordAudit } from "@/core/audit.js";
-import { getDailyLogSettings, saveDailyLogSettings } from "@/core/daily-log.js";
+import { getPrintLogSettings } from "@/core/daily-log.js";
 import * as printLog from "@/features/print-log/service.js";
 
 const tags = ["Print log"];
@@ -56,7 +56,8 @@ export async function printLogRoutes(fastify: FastifyInstance): Promise<void> {
         description:
           "Only the printers sent are touched, and either all of them are saved or none. A " +
           "refusal names each printer at fault under `fields`, by its device id. Changing a " +
-          "reading already there needs `print-log:correct`, unless it is your own from today.",
+          "reading already there needs `print-log:correct`, unless it is your own from today. " +
+          "Saying a counter was reset needs `device-meter:reset`.",
         params: z.object({ day: logDaySchema }),
         body: savePrintSheetSchema,
         response: { 200: printSheetSchema },
@@ -158,11 +159,11 @@ export async function printLogRoutes(fastify: FastifyInstance): Promise<void> {
       preHandler: guard(PERMISSIONS.PRINT_LOG_VIEW),
       schema: {
         tags,
-        summary: "Which days readings are expected, and when to remind people",
-        response: { 200: dailyLogSettingsSchema },
+        summary: "Which days readings are expected, and who is told when they are not taken",
+        response: { 200: printLogSettingsSchema },
       },
     },
-    async (request) => getDailyLogSettings(await printLog.requirePrintLog(request.ctx!), "print"),
+    async (request) => getPrintLogSettings(await printLog.requirePrintLog(request.ctx!)),
   );
 
   app.put(
@@ -171,14 +172,14 @@ export async function printLogRoutes(fastify: FastifyInstance): Promise<void> {
       preHandler: guard(PERMISSIONS.PRINT_LOG_MANAGE),
       schema: {
         tags,
-        summary: "Set which days readings are expected, and when to remind people",
-        body: dailyLogSettingsSchema,
-        response: { 200: dailyLogSettingsSchema },
+        summary: "Set which days readings are expected, and who is told when they are not taken",
+        body: printLogSettingsSchema,
+        response: { 200: printLogSettingsSchema },
       },
     },
     async (request) => {
       const companyId = await printLog.requirePrintLog(request.ctx!);
-      const saved = await saveDailyLogSettings(companyId, "print", request.body);
+      const saved = await printLog.saveSettings(companyId, request.body);
       await recordAudit(request, request.ctx!, { action: "print-log.settings", details: saved });
       return saved;
     },

@@ -70,6 +70,8 @@ test("a device comes in from Snipe-IT, and goes again when the sync is undone", 
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Connected to Snipe-IT.")).toBeVisible();
   await page.screenshot({ path: "test-results/device-sync-setup.png", fullPage: true });
+  await page.getByText("Only update these categories").scrollIntoViewIfNeeded();
+  await page.screenshot({ path: "test-results/device-sync-update-only.png" });
 
   await page.getByRole("tab", { name: "Sync", exact: true }).click();
   await page.getByRole("button", { name: "Preview a sync" }).click();

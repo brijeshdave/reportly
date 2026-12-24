@@ -4,11 +4,13 @@
 // Built for walking a floor with a phone: one number per printer, Enter goes to the
 // next, and nothing is lost if one of them is refused.
 import {
+  type MeterSource,
   type PrintSheet,
   type PrintSheetRow,
   PERMISSIONS,
   daysApart,
   formatDate,
+  formatDateTime,
 } from "@reportly/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Printer, Trash2 } from "lucide-react";
@@ -22,6 +24,13 @@ import { Alert, Input, Spinner } from "@/components/ui/form.js";
 import { Badge, Button, Card, EmptyState } from "@/components/ui/primitives.js";
 import { ApiError } from "@/services/http.js";
 import { fetchPrintSheet, removePrintReading, savePrintSheet } from "@/services/print-log.js";
+
+/** Said only when a counter came from somewhere other than this sheet. */
+const ELSEWHERE: Partial<Record<MeterSource, string>> = {
+  install: "at a cartridge change",
+  removal: "at a cartridge change",
+  manual: "on the device page",
+};
 
 interface Draft {
   pages: string;
@@ -190,6 +199,7 @@ function SheetRow({
     .filter(Boolean)
     .join(" · ");
   const errorId = `${row.deviceId}-error`;
+  const mayReset = usePermission(PERMISSIONS.DEVICE_METER_RESET);
 
   return (
     <div className="grid items-start gap-3 p-4 sm:grid-cols-[1fr_9rem_11rem_8rem_2rem]">
@@ -197,7 +207,16 @@ function SheetRow({
         <div className="text-sm font-medium">{row.name}</div>
         <div className="text-xs text-muted-foreground">{place}</div>
         {row.reading?.readByName ? (
-          <div className="text-xs text-muted-foreground">Read by {row.reading.readByName}</div>
+          <div className="text-xs text-muted-foreground">
+            {row.reading.readByName}, {formatDateTime(row.reading.enteredAt)}
+            {ELSEWHERE[row.reading.source] ? ` · ${ELSEWHERE[row.reading.source]}` : ""}
+          </div>
+        ) : null}
+        {row.reading?.correctedAt ? (
+          <div className="text-xs text-muted-foreground">
+            Corrected by {row.reading.correctedByName ?? "somebody"},{" "}
+            {formatDateTime(row.reading.correctedAt)}
+          </div>
         ) : null}
       </div>
       <div className="text-sm">
@@ -224,7 +243,7 @@ function SheetRow({
           onChange={(e) => onEdit({ pages: e.target.value.replace(/[,\s]/g, "") })}
         />
         {/* Offered only once the number has gone backwards, or it is already set. */}
-        {editable && (lower || draft.reset) ? (
+        {editable && mayReset && (lower || draft.reset) ? (
           <label className="mt-1 flex items-center gap-1.5 text-xs">
             <input
               type="checkbox"

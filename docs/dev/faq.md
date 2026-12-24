@@ -128,6 +128,14 @@ readings, it returns nothing rather than a guess. Each reading stores the volume
 on that day, so an expansion never changes an old percentage. Every size is GB in the
 database and the API; a volume's unit is only for display.
 
+### Why can one counter reading belong to several things?
+
+`device_meter_readings` holds what the printer said. The daily sheet claims one with
+`log_day`, and each end of a cartridge's tour points at one (`start_reading_id`,
+`end_reading_id`). A tour started on a day already read links to that row instead of adding
+another. `core/counter.ts` keeps `meter_start` and `meter_end` in step when a row is
+corrected, so change `pages` only through there.
+
 ### Where do a printer's pages come from?
 
 One table, `device_meter_readings`, whoever read the counter. A daily reading is a row

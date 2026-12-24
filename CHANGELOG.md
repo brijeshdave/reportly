@@ -21,6 +21,17 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Ready-made groups** for the optional features: Device sync managers, Printer counter
   team, Storage log team, Internet links team, Management pack team, Memo issuers and Memo
   administrators. They start empty, and one you rename or delete is not put back.
+- **A printer's counter is typed once a day.** The daily sheet, a cartridge change and the
+  device page share one entry, and correcting it corrects all of them. Each shows who typed
+  it and when, and who corrected it.
+- **Resetting a counter** needs its own permission, `device-meter:reset`. It is given to
+  administrators, Print log admin and Cartridge admin. Others who could tick it no longer can.
+- **Missed counters go up the line**: a reminder, then the site's managers, then the head of
+  a department you choose. Sites now have managers.
+- **Four print log reports**: every entry, totals by day, week by week and entries by person.
+- **Snipe-IT sync**: categories that are only kept up to date. Devices with cartridges or
+  counters are never retyped, retired or removed, and anything outside the chosen categories
+  is left alone. Before, it could be marked inactive or removed.
 - **Memos.** Written reminders and warnings from a manager to somebody in their reporting
   line, with overdue tasks, missed routines and activity attached as they stood that day.
   The person acknowledges and replies; the words are fixed once issued; notifications

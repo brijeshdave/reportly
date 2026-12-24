@@ -253,9 +253,10 @@ _whichever printer it was in at the time_, so moving a cartridge around costs
 nothing — the arithmetic never spans two machines. A cartridge's life total is
 simply its tours added up.
 
-Which is why the install form **offers the printer's last reading**. It is the
-number that machine was last seen at, and typing over it is possible but rarely
-right. A reading **below** that is refused:
+**You type it once a day.** If the printer was already read today, on the
+[print log](./print-log.md), at another change or on its own page, both forms say so
+and fill the number in. Leave it, or type a higher one if it has printed since. On any
+other day the box starts empty. A reading **below** the last one is refused:
 
 > PRI-KOS-PKG-L10 last read 114,381 pages, and a counter does not go down.
 
@@ -264,6 +265,8 @@ was replaced or its total was cleared — which is worth recording — or somebo
 has read the wrong number off the display. Saying which is the whole point, so
 the form asks outright, and ticking **"the counter was reset, or this printer was
 replaced"** starts a new series rather than counting the gap as pages printed.
+That box is shown only to people with the `device-meter:reset` permission. Anybody
+else is asked to check the number, or have one of them record it.
 
 Where a machine has no counter to read, the form asks for the page count directly
 instead. Both are optional: a team that records neither still gets a working

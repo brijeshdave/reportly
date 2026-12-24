@@ -10,8 +10,27 @@ as **Assets → Print log**.
 On the **Setup** tab, add printers one by one or every device of a type at once. Only
 these appear on the sheet. Taking a printer off keeps its readings.
 
-Also choose which **days** readings are expected on, and the hour to **remind people**. A
-day left out, such as Sunday, is never counted as missed.
+Also choose which **days** readings are expected on. A day left out, such as Sunday, is
+never counted as missed.
+
+## Who is told when counters are missing
+
+Set this on the **Setup** tab. Each step happens once a day, and only if printers are still
+unread.
+
+1. **Remind people at** an hour you choose. Everybody who may record counters is told about
+   the printers at their own sites.
+2. **Then tell the site manager**, a number of hours later. Each hears only about their own
+   sites.
+3. **Then tell the head of department**, some hours after that. You choose which
+   department, for example IT.
+
+Set site managers under **Companies → Locations**, with the pencil on a site. One person
+can manage several sites. A printer with no site, or a site with no manager, goes to the
+print log administrators instead, as does a department with no head.
+
+All three steps must fall on the same day. Give managers and heads the **Print log viewer**
+role so they can open the sheet from the message.
 
 ## Filling in the sheet
 
@@ -22,7 +41,10 @@ day left out, such as Sunday, is never counted as missed.
 
 A counter cannot go down. If the number is lower than last time, check it again. If the
 printer was replaced or its total was cleared, tick **Counter reset**: pages are counted
-afresh from that number.
+afresh from that number. The box appears only for people with `device-meter:reset`. Anybody
+else has to ask one of them.
+
+Under each printer you can see who typed the counter and when, and who corrected it.
 
 If one counter is refused, nothing is saved and the message is under the printer it is
 about. The other numbers stay as you typed them.
@@ -40,30 +62,42 @@ readings has to change it.
 
 The **Graphs** tab shows pages by day, by month, by printer, by site and by department.
 
-Under **Reports** there are five, all of which can be saved, printed and exported to
+Under **Reports** there are nine, all of which can be saved, printed and exported to
 Excel:
 
-| Report                       | Shows                                                |
-| ---------------------------- | ---------------------------------------------------- |
-| Every reading                | Each day's counter and pages, and who read it        |
-| Pages by printer             | Total, daily average, share and missed days          |
-| Pages by site and department | Where the printing happens                           |
-| Month by month               | Each month and the change from the one before it     |
-| Missed readings              | Every day a printer should have been read and wasn't |
+| Report                       | Shows                                                                                                   |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Every entry, who and when    | Every counter typed anywhere: who, when, where, the pages since the last one, and who corrected it when |
+| Daily readings               | One line per printer per day, with its pages                                                            |
+| Totals by day                | Printers read, printers missed and pages for each day                                                   |
+| Week by week                 | Each week and the change from the one before it                                                         |
+| Month by month               | Each month and the change from the one before it                                                        |
+| Pages by printer             | Total, daily average, share and missed days                                                             |
+| Pages by site and department | Where the printing happens                                                                              |
+| Entries by person            | How many each person typed, how many were late, corrected or resets                                     |
+| Missed readings              | Every day a printer should have been read and was not                                                   |
 
-## With the cartridge module
+## One entry a day
 
-Both use the same counter. A reading taken at a cartridge change counts here, and a daily
-reading is offered when the next cartridge is fitted.
+A counter is typed once, wherever that is: on this sheet, at a cartridge change, or on the
+device's page. The first one of the day counts for all of them.
+
+- Changing a cartridge in the morning fills in the sheet for that printer.
+- If the sheet was filled in first, the cartridge form shows **Read today** with the number
+  already in the box. Accept it, or type a higher one if the printer has printed since.
+- Correcting the number corrects the sheet and the cartridge's page count together.
+
+A counter a cartridge's page count rests on cannot be removed, only corrected.
 
 ## Who can do what
 
-| Permission          | Allows                                         |
-| ------------------- | ---------------------------------------------- |
-| `print-log:view`    | See the sheet and the graphs                   |
-| `print-log:log`     | Fill in the sheet, and be reminded             |
-| `print-log:correct` | Change or remove any reading, on any day       |
-| `print-log:manage`  | Choose the printers, the days and the reminder |
+| Permission           | Allows                                         |
+| -------------------- | ---------------------------------------------- |
+| `print-log:view`     | See the sheet and the graphs                   |
+| `print-log:log`      | Fill in the sheet, and be reminded             |
+| `print-log:correct`  | Change or remove any reading, on any day       |
+| `print-log:manage`   | Choose the printers, the days and the reminder |
+| `device-meter:reset` | Say that a counter was reset, on any screen    |
 
 **Print log viewer**, **editor** and **admin** are ready-made roles. **Print log reports
-viewer** opens the five reports.
+viewer** opens the nine reports.

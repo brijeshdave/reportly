@@ -257,6 +257,8 @@ export async function partsRoutes(fastify: FastifyInstance): Promise<void> {
         response: {
           200: z.object({
             last: meterReadingSchema.nullable(),
+            /** The last one, if it was taken today: nobody need read it again. */
+            today: meterReadingSchema.nullable(),
             readings: z.array(meterReadingSchema),
           }),
         },

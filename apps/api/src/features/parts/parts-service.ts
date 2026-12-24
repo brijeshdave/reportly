@@ -31,6 +31,7 @@ import {
   type UpdatePart,
 } from "@reportly/shared";
 
+import { assertMayReset, dayToFill, isToday } from "@/core/counter.js";
 import { AppError } from "@/core/errors.js";
 import { devices as devicesTable, parts as partsTable } from "@/core/db/schema.js";
 import { mayUseLocation, withLocationsNullable } from "@/core/db/scoped.js";
@@ -249,10 +250,10 @@ export async function correctTour(
 
   await repo.correctPlacement(tourId, companyId, input);
   if (input.meterStart !== undefined) {
-    await meterRepo.correctReadingFor(tourId, "install", input.meterStart);
+    await meterRepo.correctReadingFor(tourId, "start", input.meterStart, ctx.userId);
   }
   if (input.meterEnd !== undefined) {
-    await meterRepo.correctReadingFor(tourId, "removal", input.meterEnd);
+    await meterRepo.correctReadingFor(tourId, "end", input.meterEnd, ctx.userId);
   }
   return partHistory(partId, companyId, ctx);
 }
@@ -262,11 +263,14 @@ export async function deviceMeter(
   deviceId: string,
   companyId: string,
   ctx: AuthContext,
-): Promise<{ last: MeterReading | null; readings: MeterReading[] }> {
+): Promise<{ last: MeterReading | null; today: MeterReading | null; readings: MeterReading[] }> {
   await requireDevice(deviceId, companyId, ctx);
   const readings = await meterRepo.readingsFor(deviceId, companyId);
+  const newest = readings.at(-1);
   return {
     readings: readings.map(serializeReading),
+    // Read already today, so nobody need read it again.
+    today: newest && (await isToday(companyId, newest.readAt)) ? serializeReading(newest) : null,
     // The newest, which is what an install is offered — by when it was read, not
     // by which number is biggest: a reset reads lower and is still the latest.
     last: readings.length > 0 ? serializeReading(readings[readings.length - 1]!) : null,
@@ -287,7 +291,9 @@ export async function recordMeterReading(
     input.pages,
     input.meterReset,
     device.name,
+    ctx,
   );
+  const now = !input.readAt || (await isToday(companyId, new Date(input.readAt)));
 
   const id = await meterRepo.recordReading({
     companyId,
@@ -295,7 +301,8 @@ export async function recordMeterReading(
     pages: input.pages,
     source: reset ? "reset" : "manual",
     readBy: ctx.userId,
-    note: input.note ?? (reset ? "Counter reset or printer replaced" : null),
+    logDay: now ? await dayToFill(companyId, deviceId) : null,
+    note: input.note ?? (reset ? RESET_NOTE : null),
     ...(input.readAt ? { readAt: new Date(input.readAt) } : {}),
   });
 
@@ -314,9 +321,43 @@ function serializeReading(row: meterRepo.MeterReading): MeterReading {
     note: row.note,
     readBy: row.readBy,
     readByName: row.readByName,
-    createdAt: row.readAt.toISOString(),
-    updatedAt: row.readAt.toISOString(),
+    correctedByName: row.correctedByName,
+    correctedAt: row.correctedAt?.toISOString() ?? null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: (row.correctedAt ?? row.createdAt).toISOString(),
   };
+}
+
+const RESET_NOTE = "Counter reset or printer replaced";
+
+/**
+ * The reading behind one end of a tour: the one already taken today if it says the same
+ * number, or a new one. Somebody who has just read the printer does not do it twice.
+ */
+async function readForTour(
+  companyId: string,
+  deviceId: string,
+  placementId: string,
+  end: "start" | "end",
+  pages: number,
+  reset: boolean,
+  userId: string,
+): Promise<void> {
+  const last = await meterRepo.lastReading(deviceId, companyId);
+  const same = last?.pages === pages && (await isToday(companyId, last.readAt));
+  const readingId = same
+    ? last.id
+    : await meterRepo.recordReading({
+        companyId,
+        deviceId,
+        pages,
+        source: reset ? "reset" : end === "start" ? "install" : "removal",
+        placementId,
+        readBy: userId,
+        logDay: await dayToFill(companyId, deviceId),
+        ...(reset ? { note: RESET_NOTE } : {}),
+      });
+  await meterRepo.linkReading(placementId, end, readingId);
 }
 
 /**
@@ -338,11 +379,16 @@ async function checkMeter(
   pages: number | null | undefined,
   declaredReset: boolean | undefined,
   deviceName: string,
+  ctx: AuthContext,
+  field: "pages" | "meterStart" | "meterEnd" = "pages",
 ): Promise<{ reset: boolean }> {
   if (pages === null || pages === undefined) return { reset: false };
   const last = await meterRepo.lastReading(deviceId, companyId);
   if (!last || pages >= last.pages) return { reset: false };
-  if (declaredReset) return { reset: true };
+  if (declaredReset) {
+    assertMayReset(ctx, field);
+    return { reset: true };
+  }
 
   throw new AppError(
     400,
@@ -350,7 +396,7 @@ async function checkMeter(
     `${deviceName} last read ${last.pages.toLocaleString()} pages, and a counter does not go down. ` +
       "If it was replaced or its total was cleared, say so and this reading starts a new series.",
     undefined,
-    { meterStart: `Lower than this printer's last reading of ${last.pages.toLocaleString()}.` },
+    { [field]: `Lower than this printer's last reading of ${last.pages.toLocaleString()}.` },
   );
 }
 
@@ -427,6 +473,8 @@ export async function deployPart(
     input.meterStart,
     input.meterReset,
     device.name,
+    ctx,
+    "meterStart",
   );
 
   const placementId = await repo.insertPlacement(companyId, {
@@ -444,15 +492,15 @@ export async function deployPart(
   // this tour's arithmetic reads; this is what the next install is offered and
   // what the printer's own output is counted from.
   if (input.meterStart !== undefined && input.meterStart !== null) {
-    await meterRepo.recordReading({
+    await readForTour(
       companyId,
-      deviceId: input.deviceId,
-      pages: input.meterStart,
-      source: reset ? "reset" : "install",
-      placementId: placementId ?? null,
-      readBy: userId,
-      ...(reset ? { note: "Counter reset or printer replaced" } : {}),
-    });
+      input.deviceId,
+      placementId,
+      "start",
+      input.meterStart,
+      reset,
+      userId,
+    );
   }
   // The site is left exactly as it was. It says which plant's stock this is, which
   // fitting it into one of that plant's printers does not change — and clearing it
@@ -511,6 +559,8 @@ export async function returnPart(
     input.meterEnd,
     input.meterReset,
     "This printer",
+    ctx,
+    "meterEnd",
   );
 
   await repo.closePlacement(open.id, companyId, {
@@ -522,15 +572,7 @@ export async function returnPart(
   });
 
   if (input.meterEnd !== undefined && input.meterEnd !== null) {
-    await meterRepo.recordReading({
-      companyId,
-      deviceId: open.deviceId,
-      pages: input.meterEnd,
-      source: endReset ? "reset" : "removal",
-      placementId: open.id,
-      readBy: userId,
-      ...(endReset ? { note: "Counter reset or printer replaced" } : {}),
-    });
+    await readForTour(companyId, open.deviceId, open.id, "end", input.meterEnd, endReset, userId);
   }
   // Whatever the outcome, it came out of a machine: it is empty or it is faulty,
   // and either way it does not go straight back. `restockPart` is the way round

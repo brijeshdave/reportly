@@ -2,11 +2,18 @@
 // Location business logic: serialization, the unique-name-per-company invariant
 // (surfaced as 409), protection of the immutable Remote location, and the rule
 // that a referenced location is deactivated rather than deleted.
-import { ERROR_CODES, type AuthContext, type EntityStatus, type Location } from "@reportly/shared";
+import {
+  ERROR_CODES,
+  type AuthContext,
+  type EntityStatus,
+  type Location,
+  type UpdateLocation,
+} from "@reportly/shared";
 
 import { withLocations } from "@/core/db/scoped.js";
 import { AppError } from "@/core/errors.js";
 import { isUniqueViolation } from "@/lib/db-errors.js";
+import { companyMemberIds } from "@/features/departments/repo.js";
 import {
   companyLocationsForImport,
   deleteLocationRow,
@@ -17,6 +24,8 @@ import {
   type LocationReference,
   type LocationRow,
   listLocations as listRows,
+  managersOf,
+  setManagers,
   updateLocationName,
   updateLocationStatus,
   upsertLocations,
@@ -24,13 +33,20 @@ import {
 import type { LocationExportRow, LocationParseResult } from "@/features/locations/import-parse.js";
 import { locations as locationsTable } from "@/core/db/schema.js";
 
-function serialize(row: LocationRow): Location {
+async function serializeAll(rows: LocationRow[]): Promise<Location[]> {
+  const managers = await managersOf(rows.map((r) => r.id));
+  return rows.map((row) => toLocation(row, managers.get(row.id) ?? []));
+}
+const serialize = async (row: LocationRow) => (await serializeAll([row]))[0]!;
+
+function toLocation(row: LocationRow, managers: Location["managers"]): Location {
   return {
     id: row.id,
     companyId: row.companyId,
     name: row.name,
     isRemote: row.isRemote,
     status: row.status === "inactive" ? "inactive" : "active",
+    managers,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -52,7 +68,7 @@ const DUPLICATE = () =>
  * asset, a location cannot be "unplaced".
  */
 export async function listLocations(companyId: string, ctx: AuthContext): Promise<Location[]> {
-  return (await listRows(companyId, withLocations(ctx, locationsTable.id))).map(serialize);
+  return serializeAll(await listRows(companyId, withLocations(ctx, locationsTable.id)));
 }
 
 export async function getLocation(
@@ -65,7 +81,7 @@ export async function getLocation(
 
 export async function createLocation(companyId: string, name: string): Promise<Location> {
   try {
-    return serialize(await insertLocation(companyId, name));
+    return await serialize(await insertLocation(companyId, name));
   } catch (err) {
     if (isUniqueViolation(err)) throw DUPLICATE();
     throw err;
@@ -75,13 +91,26 @@ export async function createLocation(companyId: string, name: string): Promise<L
 export async function updateLocation(
   id: string,
   companyId: string,
-  name: string,
+  input: UpdateLocation,
   ctx: AuthContext,
 ): Promise<Location> {
-  await requireLocation(id, companyId, ctx);
+  const existing = await requireLocation(id, companyId, ctx);
+  const managerIds = input.managerIds && [...new Set(input.managerIds)];
+  if (managerIds) {
+    const here = await companyMemberIds(companyId);
+    const now = new Set((await managersOf([id])).get(id)?.map((m) => m.id));
+    // Somebody already there who has since left the departments may stay until changed.
+    if (managerIds.some((m) => !here.has(m) && !now.has(m))) {
+      const message = "Choose people from this company's departments.";
+      throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, message, undefined, {
+        managerIds: message,
+      });
+    }
+  }
   try {
-    const row = await updateLocationName(id, companyId, name);
-    return serialize(row!);
+    const row = await updateLocationName(id, companyId, input.name ?? existing.name);
+    if (managerIds) await setManagers(id, managerIds);
+    return await serialize(row!);
   } catch (err) {
     if (isUniqueViolation(err)) throw DUPLICATE();
     throw err;

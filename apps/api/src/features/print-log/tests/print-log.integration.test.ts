@@ -1,7 +1,7 @@
 // Author: Brijesh Dave <https://github.com/brijeshdave>
 // The daily sheet end to end: what is refused, who may change what, and that the
 // graphs, the reports and the cartridge module all see one series.
-import { PARTS_MODULE, addDays } from "@reportly/shared";
+import { type DailyLogSettings, PARTS_MODULE, addDays } from "@reportly/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -10,17 +10,26 @@ import { resetSuperadmin } from "@/core/auth/reset-superadmin.js";
 import { saveDailyLogSettings } from "@/core/daily-log.js";
 import { db } from "@/core/db/index.js";
 import {
+  departments,
+  departmentUsers,
   deviceMeterReadings,
+  devices,
+  deviceTypes,
   groupRoles,
   groupUsers,
   groups,
+  locations,
+  partModelCompatibility,
+  partModels,
+  partPlacements,
+  parts,
   printLogPrinters,
   roles,
   users,
 } from "@/core/db/schema.js";
 import { getNotificationQueue } from "@/core/queue/notifications.js";
 import { setCompanySetting } from "@/core/settings/service.js";
-import { todayFor } from "@/core/timezone.js";
+import { startOfDayIn, timezoneFor, todayFor } from "@/core/timezone.js";
 import { runPrintLogReminders } from "@/features/print-log/service.js";
 import { resetDb } from "../../../../test/reset-db.js";
 
@@ -128,12 +137,14 @@ describe("print log", () => {
     const sheet = (await as(recorder, "GET", "/print-log/sheet")).json();
     expect(sheet.rows.every((r: { reading: unknown }) => r.reading === null)).toBe(true);
 
-    const reset = await save(
-      recorder,
-      today,
+    // Recording is not enough to say a counter started again.
+    const entries = [
       { deviceId: laser, pages: 9, reset: true },
       { deviceId: label, pages: 50 },
-    );
+    ];
+    const denied = await save(recorder, today, ...entries);
+    expect(denied.json().error.fields[laser]).toContain("allowed to reset counters");
+    const reset = await save(admin, today, ...entries);
     expect(reset.statusCode, reset.body).toBe(200);
   });
 
@@ -218,14 +229,125 @@ describe("print log", () => {
       0,
     );
     expect(total).toBe(505);
+
+    const totalOf = (rows: { pages: string }[]) =>
+      rows.reduce((sum, m) => sum + (Number(m.pages.replace(/,/g, "")) || 0), 0);
+    expect(totalOf(await run("print_log_weekly"))).toBe(505);
+    const days = await run("print_log_days");
+    expect(totalOf(days)).toBe(505);
+    expect(days.reduce((sum: number, d: { missed: string }) => sum + Number(d.missed), 0)).toBe(7);
+    const every = await run("print_log_entries");
+    expect(every.map((e: { pages: string }) => e.pages)).toEqual(["5", "200", "300"]);
+    expect(every[0]).toMatchObject({ kind: "Daily sheet", readBy: expect.stringMatching(/./) });
+    // All three were typed today for days gone by.
+    expect(await run("print_log_people")).toMatchObject([{ entries: "3", late: "3", resets: "0" }]);
   });
 
-  it("shares one counter with the cartridge module", async () => {
-    await setCompanySetting(PARTS_MODULE, COMPANY, { enabled: true, failureWindowDays: 14 });
-    await save(admin, ago(1), { deviceId: laser, pages: 700 });
-    const meter = await as(admin, "GET", `/devices/${laser}/meter`);
-    expect(meter.statusCode, meter.body).toBe(200);
-    expect(meter.json().last).toMatchObject({ pages: 700, source: "daily" });
+  describe("one entry a day", () => {
+    /** A cartridge that fits the laser, ready to go in. */
+    async function cartridge(identifier: string): Promise<string> {
+      const [part] = await db
+        .insert(parts)
+        .values({ companyId: COMPANY, partModelId: model, identifier, status: "ready" })
+        .returning();
+      return part!.id;
+    }
+    let model: string;
+    beforeEach(async () => {
+      await setCompanySetting(PARTS_MODULE, COMPANY, { enabled: true, failureWindowDays: 14 });
+      const [department] = await db.select().from(departments);
+      const [type] = await db
+        .insert(deviceTypes)
+        .values({ departmentId: department!.id, name: "Laser printer" })
+        .returning();
+      await db.update(devices).set({ typeId: type!.id }).where(eq(devices.id, laser));
+      const [made] = await db
+        .insert(partModels)
+        .values({ companyId: COMPANY, name: "12A" })
+        .returning();
+      model = made!.id;
+      await db
+        .insert(partModelCompatibility)
+        .values({ partModelId: model, deviceTypeId: type!.id });
+    });
+    const rowOf = async (deviceId: string) =>
+      (await as(admin, "GET", "/print-log/sheet"))
+        .json()
+        .rows.find((r: { deviceId: string }) => r.deviceId === deviceId);
+    const readings = () => db.select().from(deviceMeterReadings);
+    const deploy = (id: string, meterStart: number) =>
+      as(admin, "POST", `/parts/${id}/deploy`, { deviceId: laser, meterStart });
+
+    it("counts a cartridge change as the day's counter, and says who and where", async () => {
+      expect((await deploy(await cartridge("C1"), 700)).statusCode).toBe(200);
+      expect((await rowOf(laser)).reading).toMatchObject({ pages: 700, source: "install" });
+      await as(admin, "POST", `/devices/${label}/meter`, { pages: 40 });
+      expect((await rowOf(label)).reading).toMatchObject({ pages: 40, source: "manual" });
+      expect(await readings()).toHaveLength(2);
+    });
+
+    it("rests a cartridge change on the counter already typed today", async () => {
+      await save(recorder, today, { deviceId: laser, pages: 700 });
+      const meter = (await as(admin, "GET", `/devices/${laser}/meter`)).json();
+      expect(meter.today).toMatchObject({ pages: 700, source: "daily", readByName: "Recorder" });
+      const [first, second] = [await cartridge("C1"), await cartridge("C2")];
+      await deploy(first, 700);
+      await as(admin, "POST", `/parts/${first}/return`, { outcome: "ok", meterEnd: 700 });
+      await deploy(second, 700);
+      expect(await readings()).toHaveLength(1);
+
+      // Put right once, it is right on the sheet and on every tour.
+      expect((await save(admin, today, { deviceId: laser, pages: 720 })).statusCode).toBe(200);
+      const tours = await db.select().from(partPlacements).orderBy(partPlacements.createdAt);
+      expect(tours.map((t) => [t.meterStart, t.meterEnd])).toEqual([
+        [720, 720],
+        [720, null],
+      ]);
+      const { reading } = await rowOf(laser);
+      expect(reading).toMatchObject({ readByName: "Recorder" });
+      expect(reading.correctedByName).toBeTruthy();
+
+      // Not one to throw away while a cartridge's count depends on it.
+      expect((await as(admin, "DELETE", `/print-log/readings/${reading.id}`)).statusCode).toBe(409);
+    });
+
+    it("keeps a higher number read at a change later the same day as its own", async () => {
+      await save(recorder, today, { deviceId: laser, pages: 700 });
+      await deploy(await cartridge("C1"), 760);
+      expect(await readings()).toHaveLength(2);
+      expect((await rowOf(laser)).reading.pages).toBe(700);
+    });
+
+    it("clearing a tour's counter leaves the day's entry alone", async () => {
+      await save(recorder, today, { deviceId: laser, pages: 700 });
+      const part = await cartridge("C1");
+      await deploy(part, 700);
+      await as(admin, "POST", `/parts/${part}/return`, { outcome: "ok", meterEnd: 900 });
+      const [tour] = await db.select().from(partPlacements);
+      const url = `/parts/${part}/tours/${tour!.id}`;
+      expect((await as(admin, "PATCH", url, { meterStart: null })).statusCode).toBe(200);
+      expect((await rowOf(laser)).reading.pages).toBe(700);
+    });
+
+    it("needs the right to reset wherever a lower number is typed", async () => {
+      await save(admin, today, { deviceId: laser, pages: 700 });
+      const [group] = await db.select().from(groups).where(eq(groups.name, "Recorders"));
+      const [technician] = await db
+        .select()
+        .from(roles)
+        .where(eq(roles.name, "Cartridge technician"));
+      await db.insert(groupRoles).values({ groupId: group!.id, roleId: technician!.id });
+      const lower = { pages: 5, meterReset: true };
+      const panel = await as(recorder, "POST", `/devices/${laser}/meter`, lower);
+      expect(panel.statusCode, panel.body).toBe(403);
+      const change = await as(recorder, "POST", `/parts/${await cartridge("C1")}/deploy`, {
+        deviceId: laser,
+        meterStart: 5,
+        meterReset: true,
+      });
+      expect(change.statusCode, change.body).toBe(403);
+      expect((await as(admin, "POST", `/devices/${laser}/meter`, lower)).statusCode).toBe(201);
+    });
   });
 
   it("keeps the readings of a printer taken off the log", async () => {
@@ -255,10 +377,92 @@ describe("print log", () => {
     const settings = { days: [1, 2, 3, 4, 5, 6, 7], remindAt: 0 };
     const saved = await as(admin, "PUT", "/print-log/settings", settings);
     expect(saved.statusCode, saved.body).toBe(200);
-    expect((await as(recorder, "GET", "/print-log/settings")).json()).toEqual(settings);
+    expect((await as(recorder, "GET", "/print-log/settings")).json()).toMatchObject(settings);
     await save(recorder, today, { deviceId: laser, pages: 1 }, { deviceId: label, pages: 1 });
     await getNotificationQueue().drain(true);
     await runPrintLogReminders();
     expect(await getNotificationQueue().getWaitingCount()).toBe(0);
+  });
+
+  it("goes up a step at a time: the recorders, the site's manager, then the head", async () => {
+    const [site] = await db.select().from(locations).where(eq(locations.name, "Headquarters"));
+    const [recorderUser] = await db.select().from(users).where(eq(users.name, "Recorder"));
+    const [adminUser] = await db
+      .select()
+      .from(users)
+      .where(eq(users.email, "admin@reportly.local"));
+    const [department] = await db.select().from(departments);
+    await db.update(devices).set({ locationId: site!.id }).where(eq(devices.id, laser));
+    await db.insert(departmentUsers).values({
+      departmentId: department!.id,
+      userId: recorderUser!.id,
+      rank: "hod",
+    });
+    const managed = await as(admin, "PATCH", `/locations/${site!.id}`, {
+      managerIds: [recorderUser!.id],
+    });
+    expect(managed.statusCode, managed.body).toBe(200);
+    expect(managed.json().managers).toEqual([{ id: recorderUser!.id, name: "Recorder" }]);
+    const outsider = await as(admin, "PATCH", `/locations/${site!.id}`, { managerIds: ["nobody"] });
+    expect(outsider.statusCode).toBe(400);
+
+    const settings = {
+      days: [1, 2, 3, 4, 5, 6, 7],
+      remindAt: 9,
+      managerAfter: 2,
+      headAfter: 3,
+      headDepartmentId: department!.id,
+    };
+    const late = await as(admin, "PUT", "/print-log/settings", { ...settings, remindAt: 20 });
+    expect(late.json().error.fields.headAfter).toContain("midnight");
+    expect((await as(admin, "PUT", "/print-log/settings", settings)).statusCode).toBe(200);
+
+    const timeZone = await timezoneFor(COMPANY);
+    const at = (hour: number) =>
+      new Date(startOfDayIn(today, timeZone).getTime() + hour * 3_600_000 + 60_000);
+    const sent = async (hour: number) => {
+      await getNotificationQueue().drain(true);
+      await runPrintLogReminders(at(hour));
+      const jobs = await getNotificationQueue().getJobs(["waiting", "delayed"]);
+      return jobs.map((j) => [j.data.type, j.data.userIds, j.data.title]).sort();
+    };
+    expect(await sent(8)).toEqual([]);
+    expect(await sent(9)).toEqual([
+      [
+        "print-log.missing",
+        expect.arrayContaining([recorderUser!.id]),
+        "2 printers have no counter for today",
+      ],
+    ]);
+    expect(await sent(10)).toEqual([]);
+    // The label printer has no site, so the administrators hear about that one.
+    expect(await sent(11)).toEqual([
+      ["print-log.overdue", [adminUser!.id], "Label still has no counter for today"],
+      ["print-log.overdue", [recorderUser!.id], "Laser still has no counter for today"],
+    ]);
+    await save(admin, today, { deviceId: label, pages: 3 });
+    expect(await sent(14)).toEqual([
+      ["print-log.escalated", [recorderUser!.id], "Laser still has no counter for today"],
+    ]);
+    expect(await sent(15)).toEqual([]);
+  });
+
+  it("does not tell everybody at once after an outage, or anybody once all are read", async () => {
+    await saveDailyLogSettings(COMPANY, "print", {
+      ...{ days: [1, 2, 3, 4, 5, 6, 7], remindAt: 0 },
+      ...{ managerAfter: 1, headAfter: null, headDepartmentId: null },
+    } as DailyLogSettings);
+    const types = async () => {
+      const jobs = await getNotificationQueue().getJobs(["waiting", "delayed"]);
+      return [...new Set(jobs.map((j) => j.data.type))];
+    };
+    const late = new Date(startOfDayIn(today, await timezoneFor(COMPANY)).getTime() + 80_000_000);
+    await getNotificationQueue().drain(true);
+    await runPrintLogReminders(late);
+    expect(await types()).toEqual(["print-log.missing"]);
+    await getNotificationQueue().drain(true);
+    await save(admin, today, { deviceId: laser, pages: 1 }, { deviceId: label, pages: 1 });
+    await runPrintLogReminders(late);
+    expect(await types()).toEqual([]);
   });
 });

@@ -29,6 +29,8 @@ export interface PlanDevice {
   status: string;
   /** Whether any other record names it: a journal entry, a cartridge, a reading. */
   used: boolean;
+  /** Whether it has cartridges or counters, or is on the print log. */
+  counted: boolean;
   /** Snipe-IT's id, once the two have been matched. */
   externalId: number | null;
 }
@@ -47,7 +49,13 @@ export interface PlanLookups {
 
 type PlanConfig = Pick<
   DeviceSyncConfig,
-  "fieldMap" | "companies" | "categories" | "createNew" | "missing" | "newTypesDepartmentId"
+  | "fieldMap"
+  | "companies"
+  | "categories"
+  | "updateOnly"
+  | "createNew"
+  | "missing"
+  | "newTypesDepartmentId"
 > & { aliases: SyncAlias[]; removeOthers?: boolean };
 
 const norm = (value: string): string => value.trim().replace(/\s+/g, " ").toLowerCase();
@@ -95,6 +103,16 @@ export function planSync(
       (wantCategory.size === 0 || wantCategory.has(norm(a.fields.category ?? ""))),
   );
 
+  const wantUpdateOnly = new Set(config.updateOnly.map(norm));
+  /** The types here that the categories named in a set mean. */
+  const typesOf = (categories: Set<string>) =>
+    new Set([
+      ...lookups.types.filter((t) => categories.has(norm(t.name))).map((t) => t.id),
+      ...[...categories].flatMap((name) => aliases.get(`typeId:${name}`) ?? []),
+    ]);
+  const wantedTypes = typesOf(wantCategory);
+  const updateOnlyTypes = typesOf(wantUpdateOnly);
+
   // For the first pairing only: a device whose tag differs but whose serial AND name
   // are both the asset's, and nobody else's on either side.
   const pairKey = (serial: string | null | undefined, name: string | null | undefined) =>
@@ -110,6 +128,21 @@ export function planSync(
   const assetPairs = once(inScope, (a) => pairKey(a.fields.serial, a.fields.name));
   const devicePairs = once(devices, (d) => pairKey(d.identifier, d.name));
   const assetTags = new Set(inScope.map((a) => norm(a.fields.asset_tag ?? "")));
+
+  // A device whose asset was left out by the choice above is in Snipe-IT all the same, and
+  // one of a type nobody chose is none of this sync's business. Neither is ever missing.
+  const scoped = new Set(inScope);
+  const leftOut = assets.filter((a) => !scoped.has(a));
+  const outIds = new Set(leftOut.map((a) => a.id));
+  const outTags = new Set(leftOut.map((a) => norm(a.fields.asset_tag ?? "")).filter(Boolean));
+  const outPairs = new Set(leftOut.map((a) => pairKey(a.fields.serial, a.fields.name)));
+  const outside = (d: PlanDevice): boolean => {
+    if (d.externalId !== null && outIds.has(d.externalId)) return true;
+    if (d.assetTag && outTags.has(norm(d.assetTag))) return true;
+    const pair = pairKey(d.identifier, d.name);
+    if (pair && outPairs.has(pair)) return true;
+    return wantCategory.size > 0 && !(d.typeId && wantedTypes.has(d.typeId));
+  };
 
   const names = new Map<string, SyncName>();
   const note = (target: SyncLookup, name: string, matchId: string | null) => {
@@ -215,6 +248,12 @@ export function planSync(
       if (free) device = same;
     }
     if (device) seenDevices.add(device.id);
+    const updateOnly =
+      device?.counted === true || wantUpdateOnly.has(norm(asset.fields.category ?? ""));
+    if (!device && updateOnly) {
+      skip(`Not in Reportly, and "${asset.fields.category}" is only kept up to date`);
+      continue;
+    }
     if (!device && !config.createNew) {
       skip("Not in Reportly, and adding new devices is switched off");
       continue;
@@ -230,6 +269,7 @@ export function planSync(
       ...SYNC_TARGETS.filter((target) => target !== "departmentId"),
     ];
     for (const target of order) {
+      if (updateOnly && (target === "typeId" || target === "status")) continue;
       const rule = config.fieldMap[target];
       const current = device ? device[target] : null;
       if (!rule.source || (rule.mode === "fill" && current)) continue;
@@ -291,18 +331,21 @@ export function planSync(
       newlyMatched: device === undefined || newlyMatched,
       problems,
       unmatched,
+      ...(updateOnly ? { updateOnly } : {}),
     });
   }
 
   // Only a device that came from there can be missing from there. One typed in by
   // hand was never expected.
   for (const device of devices) {
-    if (seenDevices.has(device.id)) continue;
+    if (seenDevices.has(device.id) || outside(device)) continue;
+    const updateOnly =
+      device.counted || (device.typeId !== null && updateOnlyTypes.has(device.typeId));
     if (device.externalId === null) {
-      if (config.removeOthers) items.push(removal(device, labels));
+      if (config.removeOthers && !updateOnly) items.push(removal(device, labels));
       continue;
     }
-    const retire = config.missing === "deactivate" && device.status !== "inactive";
+    const retire = !updateOnly && config.missing === "deactivate" && device.status !== "inactive";
     items.push({
       externalId: null,
       deviceId: device.id,
@@ -321,7 +364,8 @@ export function planSync(
             },
           ]
         : [],
-      problems: ["No longer in Snipe-IT, or outside the companies and categories chosen"],
+      problems: ["No longer in Snipe-IT"],
+      ...(updateOnly ? { updateOnly } : {}),
     });
   }
 
@@ -337,6 +381,7 @@ export function planSync(
       missing: count("missing"),
       skip: count("skip"),
       remove: count("remove"),
+      updateOnly: items.filter((i) => i.updateOnly).length,
       unmatched: items.filter((i) => i.unmatched.length > 0).length,
     },
   };

@@ -14,6 +14,8 @@ export const locationSchema = z
     isRemote: z.boolean(),
     /** Inactive locations keep their group scopes but are not offered for new work. */
     status: entityStatusSchema,
+    /** The reporting managers for this site: who hears when its daily work is not done. */
+    managers: z.array(z.object({ id: z.string(), name: z.string() })),
   })
   .merge(timestampsSchema);
 
@@ -26,9 +28,11 @@ export const createLocationSchema = z.object({
 
 export type CreateLocation = z.infer<typeof createLocationSchema>;
 
-// companyId is immutable after creation; only the name may change.
+// companyId is immutable after creation; the name and the managers may change.
 export const updateLocationSchema = z.object({
   name: nameSchema.optional(),
+  /** Replaces the whole set. Left out, they stay as they are. */
+  managerIds: z.array(z.string()).max(20).optional(),
 });
 
 export type UpdateLocation = z.infer<typeof updateLocationSchema>;

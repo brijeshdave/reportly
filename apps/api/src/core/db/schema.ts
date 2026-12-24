@@ -246,6 +246,20 @@ export const locations = pgTable(
   (t) => [unique("locations_company_name_unique").on(t.companyId, t.name)],
 );
 
+/** The reporting managers for a site. Not who works there: `user_locations` says that. */
+export const locationManagers = pgTable(
+  "location_managers",
+  {
+    locationId: uuid("location_id")
+      .notNull()
+      .references(() => locations.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ name: "location_managers_pk", columns: [t.locationId, t.userId] })],
+);
+
 // Departments belong to a company and nest into a tree via `parentId`. Deleting a
 // company cascades into its departments; deleting a parent department re-roots its
 // children (set null) rather than silently destroying a whole subtree — the
@@ -2127,9 +2141,18 @@ export const partPlacements = pgTable(
     meterStart: integer("meter_start"),
     meterEnd: integer("meter_end"),
     pagesPrinted: integer("pages_printed"),
+    /** The readings those two came from, which other tours and the daily log may share. */
+    startReadingId: uuid("start_reading_id").references((): AnyPgColumn => deviceMeterReadings.id, {
+      onDelete: "set null",
+    }),
+    endReadingId: uuid("end_reading_id").references((): AnyPgColumn => deviceMeterReadings.id, {
+      onDelete: "set null",
+    }),
     ...timestamps,
   },
   (t) => [
+    index("part_placements_start_reading_idx").on(t.startReadingId),
+    index("part_placements_end_reading_idx").on(t.endReadingId),
     index("part_placements_part_idx").on(t.partId, t.installedAt),
     index("part_placements_device_idx").on(t.deviceId),
   ],
@@ -2174,12 +2197,14 @@ export const deviceMeterReadings = pgTable(
     source: text("source").notNull(),
     /** The tour this reading was taken for, where it was taken at a swap. */
     placementId: uuid("placement_id").references(() => partPlacements.id, {
-      onDelete: "cascade",
+      onDelete: "set null",
     }),
-    /** The day a daily reading stands for. Null on any other kind. */
+    /** The day this is the counter for, on the daily log. The first of a day, whatever its kind. */
     logDay: date("log_day"),
     note: text("note"),
     readBy: text("read_by").references(() => users.id, { onDelete: "set null" }),
+    correctedBy: text("corrected_by").references(() => users.id, { onDelete: "set null" }),
+    correctedAt: timestamp("corrected_at", { withTimezone: true }),
     ...timestamps,
   },
   (t) => [
@@ -2442,6 +2467,9 @@ export const dailyLogSettings = pgTable(
     config: jsonb("config").notNull(),
     /** The last day a reminder was decided, so it is only ever sent once. */
     remindedOn: date("reminded_on"),
+    /** The days the two later steps last ran, for a log that has them. */
+    managerToldOn: date("manager_told_on"),
+    headToldOn: date("head_told_on"),
     ...timestamps,
   },
   (t) => [primaryKey({ name: "daily_log_settings_pk", columns: [t.companyId, t.log] })],

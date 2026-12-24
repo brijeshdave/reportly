@@ -212,6 +212,11 @@ export const REPORT_SOURCES = [
   "print_log_places",
   "print_log_monthly",
   "print_log_missed",
+  // Every entry wherever it was typed, then the pages by day and week, and who types them.
+  "print_log_entries",
+  "print_log_days",
+  "print_log_weekly",
+  "print_log_people",
   // The daily storage log: the readings, where each volume stands, and where it is going.
   "storage_log_daily",
   "storage_log_usage",
@@ -270,6 +275,10 @@ export const REPORT_VIEW_PERMISSION: Record<ReportSource, Permission> = {
   print_log_places: "reports:view:print_log_places",
   print_log_monthly: "reports:view:print_log_monthly",
   print_log_missed: "reports:view:print_log_missed",
+  print_log_entries: "reports:view:print_log_entries",
+  print_log_days: "reports:view:print_log_days",
+  print_log_weekly: "reports:view:print_log_weekly",
+  print_log_people: "reports:view:print_log_people",
   storage_log_daily: "reports:view:storage_log_daily",
   storage_log_usage: "reports:view:storage_log_usage",
   storage_log_growth: "reports:view:storage_log_growth",
@@ -350,6 +359,10 @@ export const REPORT_SCOPE: Record<ReportSource, ReportScopeShape> = {
   print_log_places: "place",
   print_log_monthly: "place",
   print_log_missed: "place",
+  print_log_entries: "place",
+  print_log_days: "place",
+  print_log_weekly: "place",
+  print_log_people: "place",
   storage_log_daily: "place",
   storage_log_usage: "place",
   storage_log_growth: "place",
@@ -399,11 +412,15 @@ export const REPORT_SOURCE_LABELS: Record<ReportSource, string> = {
   dept_irregularity: "Irregularity — who did little or nothing",
   end_user_issues: "End users — every issue, by person affected",
   end_user_summary: "End users — summary per person",
-  print_log_daily: "Print log — every reading",
+  print_log_daily: "Print log — daily readings",
   print_log_printers: "Print log — pages by printer",
   print_log_places: "Print log — pages by site and department",
   print_log_monthly: "Print log — month by month",
   print_log_missed: "Print log — missed readings",
+  print_log_entries: "Print log — every entry, who and when",
+  print_log_days: "Print log — totals by day",
+  print_log_weekly: "Print log — week by week",
+  print_log_people: "Print log — entries by person",
   storage_log_daily: "Storage log — every reading",
   storage_log_usage: "Storage log — how full each volume is",
   storage_log_growth: "Storage log — growth by volume",
@@ -1010,6 +1027,10 @@ export const MAX_CUSTOM_RANGE_DAYS: Record<ReportSource, number> = {
   print_log_places: 366,
   print_log_monthly: 366,
   print_log_missed: 366,
+  print_log_entries: 366,
+  print_log_days: 366,
+  print_log_weekly: 366,
+  print_log_people: 366,
   storage_log_daily: 366,
   storage_log_usage: 366,
   storage_log_growth: 366,
@@ -1247,6 +1268,41 @@ export const PRINT_LOG_MISSED_COLUMNS = [
   "department",
 ] as const;
 
+/** `pages` is since the entry before it, whatever kind that was. */
+export const PRINT_LOG_ENTRIES_COLUMNS = [
+  "readAt",
+  "printer",
+  "assetTag",
+  "site",
+  "department",
+  "counter",
+  "pages",
+  "kind",
+  "readBy",
+  "enteredAt",
+  "correctedBy",
+  "correctedAt",
+  "note",
+] as const;
+export const PRINT_LOG_DAYS_COLUMNS = ["day", "printers", "missed", "pages", "average"] as const;
+export const PRINT_LOG_WEEKLY_COLUMNS = [
+  "week",
+  "printers",
+  "readings",
+  "pages",
+  "change",
+] as const;
+/** `late` is entries typed after the day they stand for. */
+export const PRINT_LOG_PEOPLE_COLUMNS = [
+  "person",
+  "entries",
+  "printers",
+  "days",
+  "late",
+  "corrected",
+  "resets",
+] as const;
+
 export const STORAGE_LOG_DAILY_COLUMNS = [
   "day",
   "device",
@@ -1404,6 +1460,10 @@ export function columnsForSource(source: ReportSource): readonly string[] {
   if (source === "print_log_places") return PRINT_LOG_PLACES_COLUMNS;
   if (source === "print_log_monthly") return PRINT_LOG_MONTHLY_COLUMNS;
   if (source === "print_log_missed") return PRINT_LOG_MISSED_COLUMNS;
+  if (source === "print_log_entries") return PRINT_LOG_ENTRIES_COLUMNS;
+  if (source === "print_log_days") return PRINT_LOG_DAYS_COLUMNS;
+  if (source === "print_log_weekly") return PRINT_LOG_WEEKLY_COLUMNS;
+  if (source === "print_log_people") return PRINT_LOG_PEOPLE_COLUMNS;
   if (source === "storage_log_daily") return STORAGE_LOG_DAILY_COLUMNS;
   if (source === "storage_log_usage") return STORAGE_LOG_USAGE_COLUMNS;
   if (source === "storage_log_growth") return STORAGE_LOG_GROWTH_COLUMNS;

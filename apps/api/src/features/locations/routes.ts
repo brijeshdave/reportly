@@ -148,7 +148,7 @@ export async function locationsRoutes(fastify: FastifyInstance): Promise<void> {
       preHandler: guard(PERMISSIONS.LOCATIONS_UPDATE),
       schema: {
         tags: ["Locations"],
-        summary: "Rename a location",
+        summary: "Rename a location, or set who manages it",
         params: idParams,
         body: updateLocationSchema,
         response: { 200: locationSchema },
@@ -161,7 +161,7 @@ export async function locationsRoutes(fastify: FastifyInstance): Promise<void> {
       const updated = await locations.updateLocation(
         request.params.id,
         companyId,
-        request.body.name ?? before?.name ?? "",
+        request.body,
         request.ctx!,
       );
       await recordAudit(request, request.ctx!, {

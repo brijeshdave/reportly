@@ -160,7 +160,7 @@ describe("device sync", () => {
     expect([...methods]).toEqual(["GET"]);
   });
 
-  it("makes the register Snipe-IT's, keeps what has history, and undoes all of it", async () => {
+  it("makes the register Snipe-IT's, leaves counted printers be, and undoes all of it", async () => {
     const add = async (name: string, assetTag: string) =>
       (await inject("POST", "/devices", { name, assetTag })).json().id as string;
     const plain = await add("Plain", "OLD-1");
@@ -171,17 +171,16 @@ describe("device sync", () => {
     assets = [hardware(1, "T-1", "From Snipe")];
 
     const run = await preview(true);
-    expect(run.counts).toMatchObject({ create: 1, remove: 1, missing: 1 });
+    expect(run.counts).toMatchObject({ create: 1, remove: 1, missing: 0 });
     expect((await apply(run.id)).statusCode).toBe(200);
     expect(await byTag("OLD-1")).toBeUndefined();
-    expect((await byTag("OLD-2"))?.status).toBe("inactive");
+    expect((await byTag("OLD-2"))?.status).toBe("active");
     expect(await db.select().from(deviceMeterReadings)).toHaveLength(1);
 
     const undone = await inject("POST", `/device-sync/runs/${run.id}/restore`);
-    expect(undone.json()).toEqual({ restored: 2, removed: 1, kept: 0 });
+    expect(undone.json()).toEqual({ restored: 1, removed: 1, kept: 0 });
     // The same record, not a lookalike: anything holding its id still finds it.
     expect((await byTag("OLD-1"))?.id).toBe(plain);
-    expect((await byTag("OLD-2"))?.status).toBe("active");
   });
 
   it("creates types from categories, which keep the cartridges their printers took", async () => {

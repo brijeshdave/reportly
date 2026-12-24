@@ -384,6 +384,8 @@ export const AREA_ROLES: { name: string; permissions: Permission[] }[] = [
       PERMISSIONS.PRINT_LOG_LOG,
       PERMISSIONS.PRINT_LOG_CORRECT,
       PERMISSIONS.PRINT_LOG_MANAGE,
+      PERMISSIONS.DEVICE_METER_RESET,
+      PERMISSIONS.DEPARTMENTS_READ,
       PERMISSIONS.DEVICES_READ,
       PERMISSIONS.LOCATIONS_READ,
     ],
@@ -961,6 +963,7 @@ export const AREA_ROLES: { name: string; permissions: Permission[] }[] = [
       PERMISSIONS.PARTS_DEPLOY,
       PERMISSIONS.PARTS_SERVICE,
       PERMISSIONS.PARTS_CONFIGURE,
+      PERMISSIONS.DEVICE_METER_RESET,
     ],
   },
   {

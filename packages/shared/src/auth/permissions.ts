@@ -246,6 +246,10 @@ export const PERMISSIONS = {
   REPORTS_VIEW_PRINT_LOG_PLACES: "reports:view:print_log_places",
   REPORTS_VIEW_PRINT_LOG_MONTHLY: "reports:view:print_log_monthly",
   REPORTS_VIEW_PRINT_LOG_MISSED: "reports:view:print_log_missed",
+  REPORTS_VIEW_PRINT_LOG_ENTRIES: "reports:view:print_log_entries",
+  REPORTS_VIEW_PRINT_LOG_DAYS: "reports:view:print_log_days",
+  REPORTS_VIEW_PRINT_LOG_WEEKLY: "reports:view:print_log_weekly",
+  REPORTS_VIEW_PRINT_LOG_PEOPLE: "reports:view:print_log_people",
   REPORTS_VIEW_STORAGE_LOG_DAILY: "reports:view:storage_log_daily",
   REPORTS_VIEW_STORAGE_LOG_USAGE: "reports:view:storage_log_usage",
   REPORTS_VIEW_STORAGE_LOG_GROWTH: "reports:view:storage_log_growth",
@@ -365,6 +369,8 @@ export const PERMISSIONS = {
   PRINT_LOG_LOG: "print-log:log",
   PRINT_LOG_CORRECT: "print-log:correct",
   PRINT_LOG_MANAGE: "print-log:manage",
+  /** Apart from recording: it decides what every later page count is measured from. */
+  DEVICE_METER_RESET: "device-meter:reset",
 
   /** The daily storage log, split the same way as the print log. */
   STORAGE_LOG_VIEW: "storage-log:view",

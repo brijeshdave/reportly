@@ -5,12 +5,7 @@
 // delete would strip this location from every group scoped to it. The API refuses
 // while anything references it and says what does; deactivating is the reversible
 // alternative and keeps those scopes intact.
-import {
-  PERMISSIONS,
-  createLocationSchema,
-  type CreateLocation,
-  type Location,
-} from "@reportly/shared";
+import { PERMISSIONS, type Location, updateLocationSchema } from "@reportly/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Download, MapPin, Pencil, Plus, Power, Trash2, Upload } from "lucide-react";
@@ -18,6 +13,7 @@ import { useState } from "react";
 
 import { Can, usePermission } from "@/components/can.js";
 import { ConfirmDialog } from "@/components/confirm-dialog.js";
+import { MultiSelect } from "@/components/multi-select.js";
 import { ImportDialog } from "@/components/import-dialog.js";
 import { Field, Input, Spinner } from "@/components/ui/form.js";
 import { useForm } from "@/hooks/use-form.js";
@@ -29,6 +25,7 @@ import {
   downloadLocationTemplate,
   exportLocations,
   fetchCompanyLocations,
+  fetchCompanyPeople,
   fetchLocationReferences,
   importLocations,
   setLocationStatus,
@@ -133,6 +130,11 @@ export function LocationsTab({ companyId, closed }: { companyId: string; closed?
                     Not offered for new work. Group scopes are unchanged.
                   </p>
                 ) : null}
+                {location.managers.length > 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    Managed by {location.managers.map((m) => m.name).join(", ")}
+                  </p>
+                ) : null}
               </div>
 
               <div className="flex shrink-0 items-center gap-1">
@@ -143,7 +145,7 @@ export function LocationsTab({ companyId, closed }: { companyId: string; closed?
                   <Button
                     variant="ghost"
                     size="icon"
-                    aria-label={`Rename ${location.name}`}
+                    aria-label={`Edit ${location.name}`}
                     onClick={() => setRenaming(location)}
                     className="h-8 w-8"
                   >
@@ -185,23 +187,24 @@ export function LocationsTab({ companyId, closed }: { companyId: string; closed?
       )}
 
       {adding ? (
-        <LocationNameDialog
+        <LocationDialog
           title="Add location"
           description="Names are unique within a company."
           submitLabel="Add location"
-          onSubmit={(name) => createLocation(companyId, name)}
+          onSubmit={({ name }) => createLocation(companyId, name)}
           onDone={invalidate}
           onClose={() => setAdding(false)}
         />
       ) : null}
 
       {renaming ? (
-        <LocationNameDialog
-          title={`Rename ${renaming.name}`}
-          description="Groups scoped to this location keep it; only the name changes."
-          submitLabel="Save name"
-          initialName={renaming.name}
-          onSubmit={(name) => updateLocation(companyId, renaming.id, name)}
+        <LocationDialog
+          title={`Edit ${renaming.name}`}
+          description="Groups scoped to this location keep it."
+          submitLabel="Save"
+          companyId={companyId}
+          initial={renaming}
+          onSubmit={(input) => updateLocation(companyId, renaming.id, input)}
           onDone={invalidate}
           onClose={() => setRenaming(null)}
         />
@@ -236,12 +239,13 @@ export function LocationsTab({ companyId, closed }: { companyId: string; closed?
   );
 }
 
-/** Create and rename differ only in wording and the call they make. */
-function LocationNameDialog({
+/** Create asks for the name; editing also asks who manages the site. */
+function LocationDialog({
   title,
   description,
   submitLabel,
-  initialName = "",
+  companyId,
+  initial,
   onSubmit,
   onDone,
   onClose,
@@ -249,26 +253,48 @@ function LocationNameDialog({
   title: string;
   description: string;
   submitLabel: string;
-  initialName?: string;
-  onSubmit: (name: string) => Promise<unknown>;
+  companyId?: string;
+  initial?: Location;
+  onSubmit: (input: { name: string; managerIds?: string[] }) => Promise<unknown>;
   onDone: () => Promise<unknown> | unknown;
   onClose: () => void;
 }) {
-  // The name alone, because that is all this dialog edits — the company comes from
-  // the page it is on and is supplied by the caller's `onSubmit`. Validating against
-  // the whole create schema would demand a `companyId` the form has no field for,
-  // fail every time, and report it against an input that does not exist.
-  const form = useForm<{ name: string }, Pick<CreateLocation, "name">>({
-    schema: createLocationSchema.pick({ name: true }),
-    initial: { name: initialName },
-    toPayload: (v) => ({ name: v.name.trim() }),
-    submit: (input) => onSubmit(input.name),
+  const mayPick = usePermission(PERMISSIONS.DEPARTMENTS_READ) && initial !== undefined;
+  const people = useQuery({
+    queryKey: ["departments", "people", "of-company", companyId],
+    queryFn: () => fetchCompanyPeople(companyId!),
+    enabled: mayPick,
+  });
+  const managers = initial?.managers ?? [];
+  const before = managers.map((m) => m.id);
+  const same = (ids: string[]) => [...ids].sort().join() === [...before].sort().join();
+  // The name comes from this dialog and the company from the page it is on, so the
+  // create schema, which demands both, would fail against a field that is not here.
+  const form = useForm<
+    { name: string; managerIds: string[] },
+    { name: string; managerIds?: string[] }
+  >({
+    schema: updateLocationSchema.required({ name: true }),
+    initial: { name: initial?.name ?? "", managerIds: before },
+    toPayload: (v) => ({
+      name: v.name.trim(),
+      // Only when changed: a rename must not put back a list somebody else has edited.
+      ...(same(v.managerIds) ? {} : { managerIds: v.managerIds }),
+    }),
+    submit: onSubmit,
     onSuccess: async () => {
       await onDone();
       onClose();
     },
   });
-  const unchanged = form.values.name.trim() === initialName;
+  const chosen = form.values.managerIds;
+  const unchanged = form.values.name.trim() === (initial?.name ?? "") && same(chosen);
+  // Somebody who has left the departments still has to show, or saving drops them unseen.
+  const options = new Map(managers.map((m) => [m.id, { value: m.id, label: m.name, hint: "" }]));
+  for (const p of people.data ?? []) {
+    const hint = [p.designation, p.employeeId].filter(Boolean).join(" · ");
+    options.set(p.userId, { value: p.userId, label: p.name, hint });
+  }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
@@ -291,6 +317,23 @@ function LocationNameDialog({
               <Input {...props} {...form.register("name")} autoFocus disabled={form.submitting} />
             )}
           </Field>
+          {mayPick ? (
+            <Field
+              label="Site managers"
+              hint="Told when this site's printer counters are not read. One person can manage several sites."
+              error={form.errorFor("managerIds")}
+            >
+              {(props) => (
+                <MultiSelect
+                  {...props}
+                  values={chosen}
+                  onChange={(next) => form.set("managerIds", next)}
+                  options={[...options.values()]}
+                  placeholder="Nobody"
+                />
+              )}
+            </Field>
+          ) : null}
 
           <div className="flex justify-end gap-2">
             <Button
