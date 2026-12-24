@@ -294,6 +294,7 @@ const REPORT_FAMILY_ROLES: { name: string; permissions: Permission[] }[] = REPOR
  * that had no opinion about it — the list belongs beside the roles it describes.
  */
 export const SINGLE_TIER_ROLES = [
+  "Management pack exporter",
   "Points & leaderboard viewer",
   "Backup operator",
   "Insights viewer",
@@ -886,6 +887,16 @@ export const AREA_ROLES: { name: string; permissions: Permission[] }[] = [
       // Every chart is drawn from the journal, and its department picker needs
       // the department list.
       PERMISSIONS.JOURNAL_READ,
+      PERMISSIONS.DEPARTMENTS_READ,
+    ],
+  },
+  {
+    name: "Management pack exporter",
+    permissions: [
+      PERMISSIONS.INSIGHTS_VIEW,
+      PERMISSIONS.PACK_EXPORT,
+      // The pack's own site and department pickers.
+      PERMISSIONS.LOCATIONS_READ,
       PERMISSIONS.DEPARTMENTS_READ,
     ],
   },

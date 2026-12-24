@@ -309,6 +309,13 @@
       "when": 1786791600034,
       "tag": "0043_isp_monitoring",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1786791600035,
+      "tag": "0044_pack_export",
+      "breakpoints": true
     }
   ]
 }

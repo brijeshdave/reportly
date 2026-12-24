@@ -47,7 +47,7 @@ const GROUP_DEFS: { id: string; label: string; resources: string[] }[] = [
     // company's figures should find all of them in one place.
     id: "reports",
     label: "Reports & insights",
-    resources: ["reports", "leaderboard", "analytics", "insights"],
+    resources: ["reports", "leaderboard", "analytics", "insights", "pack"],
   },
   { id: "scheduling", label: "Scheduling", resources: ["shifts"] },
   { id: "routines", label: "Routines", resources: ["routines"] },

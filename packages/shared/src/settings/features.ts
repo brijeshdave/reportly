@@ -13,6 +13,7 @@ import {
   PRINT_LOG_FEATURE,
   STORAGE_LOG_FEATURE,
   ISP_FEATURE,
+  PACK_EXPORT_FEATURE,
   type SettingDef,
   type partsModuleSchema,
   type featureSwitchSchema,
@@ -25,6 +26,7 @@ export const FEATURE_IDS = [
   "printLog",
   "storageLog",
   "ispMonitoring",
+  "packExport",
 ] as const;
 export type FeatureId = (typeof FEATURE_IDS)[number];
 export const featureIdSchema = z.enum(FEATURE_IDS);
@@ -89,6 +91,14 @@ export const FEATURE_SWITCHES: readonly FeatureSwitch[] = [
     description:
       "Keep every ISP link with its details, log it going up and down from a monitoring tool, and track what was done.",
     nav: ["/isp"],
+  },
+  {
+    id: "packExport",
+    def: PACK_EXPORT_FEATURE,
+    label: "Management pack data",
+    description:
+      "Export a month's figures from the management pack as JSON, Excel, CSV or Markdown, for an AI or another tool.",
+    nav: [],
   },
 ];
 

@@ -38,6 +38,7 @@ function renderWithSession(session: Partial<Session>, ui: React.ReactNode) {
       printLog: false,
       storageLog: false,
       ispMonitoring: false,
+      packExport: false,
     },
     plannedWork: false,
     systemRoles: true,

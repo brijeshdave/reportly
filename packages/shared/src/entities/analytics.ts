@@ -307,6 +307,10 @@ export const PACK_SECTIONS = [
   "end_users",
   "compliance",
   "cartridges",
+  // Only where the feature is on and something was logged.
+  "printing",
+  "storage",
+  "internet",
 ] as const;
 export type PackSection = (typeof PACK_SECTIONS)[number];
 export const packSectionSchema = z.enum(PACK_SECTIONS);
@@ -354,6 +358,8 @@ export const packSeriesSchema = z.object({
   description: z.string(),
   unit: z.string(),
   points: z.array(chartPointSchema),
+  /** The points are days or months in order, so a line, never ranked. */
+  line: z.boolean().optional(),
 });
 export type PackSeries = z.infer<typeof packSeriesSchema>;
 
@@ -431,3 +437,37 @@ export const managementPackQuerySchema = z.object({
   sections: z.string().optional(),
 });
 export type ManagementPackQuery = z.infer<typeof managementPackQuerySchema>;
+
+/* ------------------------- The pack's data, as a file ------------------------ */
+
+export const PACK_EXPORT_FORMATS = ["json", "xlsx", "csv", "md"] as const;
+export type PackExportFormat = (typeof PACK_EXPORT_FORMATS)[number];
+
+/** The sections whose labels are people's names. */
+export const PACK_PEOPLE_SECTIONS: readonly PackSection[] = ["people", "end_users"];
+
+/** What a section's trend and table are called when choosing what to leave out. */
+export const packPartKeys = (data: PackSectionData) => ({
+  trend: data.trend ? `trend-${data.section}` : null,
+  table: data.table ? `table-${data.section}` : null,
+});
+
+/**
+ * What somebody chose last time. Remembered as what to leave *out*, so a figure the pack
+ * gains later is in the file without anybody having to find it.
+ */
+export const packExportChoiceSchema = z.object({
+  format: z.enum(PACK_EXPORT_FORMATS).default("json"),
+  leaveOut: z.array(z.string().max(200)).max(500).default([]),
+  /** Off by default: the file usually goes to somebody else's AI. */
+  names: z.boolean().default(false),
+});
+export type PackExportChoice = z.infer<typeof packExportChoiceSchema>;
+
+export const packExportSchema = packExportChoiceSchema.extend({
+  month: z.string().regex(/^\d{4}-\d{2}$/, "Choose a month."),
+  locationId: uuidSchema.optional(),
+  departmentId: uuidSchema.optional(),
+  sections: z.array(packSectionSchema).min(1, "Choose at least one section."),
+});
+export type PackExport = z.input<typeof packExportSchema>;

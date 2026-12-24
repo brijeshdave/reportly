@@ -14,6 +14,7 @@ import {
   insightsSchema,
   managementPackQuerySchema,
   managementPackSchema,
+  packExportSchema,
   assetReliabilityReportSchema,
   recurringIssueSchema,
   recurringIssuesQuerySchema,
@@ -23,6 +24,10 @@ import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 
 import { ERROR_CODES } from "@reportly/shared";
+import { recordAudit } from "@/core/audit.js";
+import { isFeatureOn } from "@/core/settings/features.js";
+import { toDocument, writeDocument } from "@/features/analytics/pack-export.js";
+import { scopeNames } from "@/features/analytics/pack-repo.js";
 import { AppError } from "@/core/errors.js";
 import * as analytics from "@/features/analytics/service.js";
 import { managementPack } from "@/features/analytics/pack-service.js";
@@ -76,7 +81,47 @@ export async function analyticsRoutes(fastify: FastifyInstance): Promise<void> {
         response: { 200: managementPackSchema },
       },
     },
-    async (request) => managementPack(request.query, activeCompany(request.ctx!.companyId)),
+    async (request) =>
+      managementPack(request.query, activeCompany(request.ctx!.companyId), request.ctx!),
+  );
+
+  app.post(
+    "/insights/pack/export",
+    {
+      preHandler: [...insightsGuard, app.requirePermission(PERMISSIONS.PACK_EXPORT)],
+      schema: {
+        tags: ["Analytics"],
+        summary: "The management pack's figures as a JSON, Excel, CSV or Markdown file",
+        description:
+          "The same figures as `GET /insights/pack`, with their units, the period before and " +
+          "what each means. People are numbered unless `names` is set. A POST because the " +
+          "list of parts to leave out is too long for an address; it changes nothing.",
+        body: packExportSchema,
+      },
+    },
+    async (request, reply) => {
+      const companyId = activeCompany(request.ctx!.companyId);
+      if (!(await isFeatureOn("packExport", companyId))) {
+        throw new AppError(404, ERROR_CODES.NOT_FOUND, "Not found");
+      }
+      const { month, locationId, departmentId, sections, leaveOut, names, format } = request.body;
+      const query = { month, locationId, departmentId, sections: sections.join(",") };
+      const [pack, scope] = await Promise.all([
+        managementPack(query, companyId, request.ctx!),
+        scopeNames(companyId, locationId, departmentId),
+      ]);
+      const document = toDocument(pack, { leaveOut, names, ...scope });
+      const { body, type } = await writeDocument(document, format);
+      await recordAudit(request, request.ctx!, {
+        action: "pack.export",
+        details: { month, format, names, sections, locationId, departmentId },
+      });
+      return reply
+        .header("content-type", type)
+        .header("content-disposition", `attachment; filename="management-pack-${month}.${format}"`)
+        .header("cache-control", "no-store")
+        .send(body);
+    },
   );
 
   app.get(

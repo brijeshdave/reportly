@@ -551,6 +551,9 @@ The headline numbers stay, because that is what the pack is.
 | End users                | Entries by the person they happened to, and a table of who needed the most help — only when entries actually name people                                                                                                                                  |
 | Routines and tasks       | Routine completions by department, and tasks completed by person                                                                                                                                                                                          |
 | Cartridges               | Cartridges fitted by site — only when the module is on and something was fitted                                                                                                                                                                           |
+| Printing                 | Pages by month, printer, site and department — with the [print log](user/print-log.md) on                                                                                                                                                                 |
+| Storage                  | How full each volume is, which fill fastest and first — with the [storage log](user/storage-log.md) on                                                                                                                                                    |
+| Internet links           | Uptime, downtime by link and provider, causes, longest outages — with [Internet links](user/isp-monitoring.md) on, and not when narrowed to a department                                                                                                  |
 
 **A dash is not a zero.** A figure that could not be measured — a median time to resolve
 in a month where nothing was resolved — shows "—". A zero there would tell a meeting
@@ -574,6 +577,21 @@ that everything is closed instantly.
   A slide with nothing to put on it is left out rather than printed empty. Use
   **Indicators on the deck** to choose which numbers reach slide 1 — the page keeps
   showing them all. Open the file in PowerPoint and edit it like any other deck.
+
+  Printing, storage and internet links add a slide each, where they have something to show.
+
+- **Data** saves the figures themselves, to give to an AI that writes slides or to another
+  tool. Choose **JSON**, **Markdown**, **Excel** or **CSV**, and tick the figures you want.
+  Each comes with its unit, the month before, the change and what it means, and one that
+  was not measured is left empty. Your choice is remembered.
+
+  Names become **Person 1**, **Person 2** and so on, and staff numbers are left out,
+  unless you untick that. A name somebody typed into a device, a link or an issue is not
+  replaced, so read the file before giving it to an outside AI.
+
+  A superadmin switches this on under **Settings → Features**, and it needs `pack:export`
+  as well as `insights:view`. **Management pack exporter** is a ready-made role with both.
+  Every export is written to the audit log.
 
 - **Print** gives an A4 landscape layout, which also saves as PDF.
 - **PNG** on any chart saves just that picture, for the one slide you are building by

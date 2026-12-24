@@ -22,8 +22,11 @@ import {
   PACK_SECTIONS,
   ERROR_CODES,
   type AnalyticsWindow,
+  type AuthContext,
 } from "@reportly/shared";
 
+import { dailySections } from "@/features/analytics/pack-daily.js";
+import { asHours, indicator } from "@/features/analytics/pack-indicator.js";
 import { AppError } from "@/core/errors.js";
 import { getCompanyById } from "@/features/companies/repo.js";
 import * as pack from "@/features/analytics/pack-repo.js";
@@ -133,39 +136,6 @@ const windowOf = (from: Date, to: Date): AnalyticsWindow => ({
 });
 
 /**
- * One card.
- *
- * `changePct` is null when the previous period was zero rather than infinity or a
- * flat 100%: "two issues, up from none" is a fact about a small number, and a
- * percentage would dress it as a trend. The card shows the two figures instead.
- */
-function indicator(
-  key: string,
-  label: string,
-  value: number | null,
-  previous: number | null,
-  options: { unit?: string; higherIsBetter?: boolean; hint: string },
-): PackIndicator {
-  const changePct =
-    value === null || previous === null || previous === 0
-      ? null
-      : Math.round(((value - previous) / previous) * 1000) / 10;
-  return {
-    key,
-    label,
-    value,
-    unit: options.unit ?? "",
-    previous,
-    changePct,
-    higherIsBetter: options.higherIsBetter ?? true,
-    hint: options.hint,
-  };
-}
-
-/** Minutes as hours to one decimal — management reads hours, the data stores minutes. */
-const asHours = (minutes: number): number => Math.round((minutes / 60) * 10) / 10;
-
-/**
  * A share, or null when there is nothing to take a share of.
  *
  * Zero issues raised does not mean a 0% resolution rate — it means the question
@@ -201,7 +171,11 @@ export interface PackQuery {
  * also how somebody makes a slow pack fast on a big installation, rather than a way
  * of drawing less after paying for all of it.
  */
-export async function managementPack(query: PackQuery, companyId: string): Promise<ManagementPack> {
+export async function managementPack(
+  query: PackQuery,
+  companyId: string,
+  ctx: AuthContext,
+): Promise<ManagementPack> {
   const windows = resolvePackWindows(query);
   const sections = wantedSections(query.sections);
   const scope: pack.PackScope = {
@@ -628,6 +602,18 @@ export async function managementPack(query: PackQuery, companyId: string): Promi
       });
     }
   }
+
+  const day = (at: Date) => at.toISOString().slice(0, 10);
+  const daily = await dailySections(ctx, companyId, sections, {
+    from: day(from),
+    to: day(to),
+    previousFrom: day(previousFrom),
+    previousTo: day(previousTo),
+    locationId: query.locationId,
+    departmentId: query.departmentId,
+  });
+  indicators.push(...daily.indicators);
+  built.push(...daily.sections);
 
   // The site table is skipped when the pack is already narrowed to one site: a
   // one-row "by site" table under a heading that says the site is furniture.

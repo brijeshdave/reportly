@@ -13,6 +13,9 @@ import {
   type ThemeSettings,
   passwordRulesSchema,
   TABLE_COLUMNS,
+  PACK_EXPORT_CHOICE,
+  type PackExportChoice,
+  packExportChoiceSchema,
   TABLE_VIEWS,
   tableColumnsSchema,
   tableViewsSchema,
@@ -61,6 +64,8 @@ export interface MyPreferences {
    */
   orgTableViews: TableViews;
   toasts: ToastSettings;
+  /** What this person last put in the management pack's data file. */
+  packExport: PackExportChoice;
 }
 
 /** The caller's effective preferences (their override, else the org default). */
@@ -79,6 +84,9 @@ export async function fetchMyPreferences(): Promise<MyPreferences> {
       pickOrg(records, TABLE_VIEWS.namespace, TABLE_VIEWS.key) ?? {},
     ),
     toasts: toastSettingsSchema.parse(pick(records, UI_TOASTS.namespace, UI_TOASTS.key) ?? {}),
+    packExport: packExportChoiceSchema.parse(
+      pick(records, PACK_EXPORT_CHOICE.namespace, PACK_EXPORT_CHOICE.key) ?? {},
+    ),
   };
 }
 
@@ -208,3 +216,9 @@ export async function saveSystemSetting(
 ): Promise<SettingRecord> {
   return http.put<SettingRecord>(`/settings/${namespace}/${key}`, { value });
 }
+
+export const savePackChoice = (choice: PackExportChoice) =>
+  http.put<SettingRecord>(
+    `/settings/me/${PACK_EXPORT_CHOICE.namespace}/${PACK_EXPORT_CHOICE.key}`,
+    { value: choice },
+  );

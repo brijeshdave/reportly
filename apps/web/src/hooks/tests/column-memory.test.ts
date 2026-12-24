@@ -64,6 +64,7 @@ function preferences(
     tableColumns: {},
     tableViews: mine,
     orgTableViews: org,
+    packExport: {} as never,
     toasts: {} as never,
   };
 }

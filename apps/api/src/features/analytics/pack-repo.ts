@@ -972,3 +972,24 @@ export async function cartridgeServiceCount(
     );
   return Number(row?.n ?? 0);
 }
+
+/** What the site and department a pack was narrowed to are called. */
+export async function scopeNames(
+  companyId: string,
+  locationId: string | undefined,
+  departmentId: string | undefined,
+): Promise<{ site: string | null; department: string | null }> {
+  const [site] = locationId
+    ? await db
+        .select({ name: locations.name })
+        .from(locations)
+        .where(and(eq(locations.id, locationId), eq(locations.companyId, companyId)))
+    : [];
+  const [department] = departmentId
+    ? await db
+        .select({ name: departments.name })
+        .from(departments)
+        .where(eq(departments.id, departmentId))
+    : [];
+  return { site: site?.name ?? null, department: department?.name ?? null };
+}

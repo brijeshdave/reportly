@@ -17,7 +17,10 @@
 // arrives from the server — a card that worked out its own movement would be a
 // second definition of a number the pack already states.
 import {
+  type FeatureId,
   PACK_SECTIONS,
+  PERMISSIONS,
+  formatDate,
   type ManagementPack,
   type PackIndicator,
   type PackSection,
@@ -35,14 +38,21 @@ import {
 } from "lucide-react";
 import { useRef, useState } from "react";
 
+import { usePermission } from "@/components/can.js";
 import { ChartFrame } from "@/components/charts/chart-frame.js";
-import { CompositionChart, RankedBarChart, TrendChart } from "@/components/charts/charts.js";
+import {
+  CompositionChart,
+  RankedBarChart,
+  SingleTrendChart,
+  TrendChart,
+} from "@/components/charts/charts.js";
 import { seriesColor, withOther } from "@/components/charts/palette.js";
 import { Select, Spinner } from "@/components/ui/form.js";
 import { Button, Card, EmptyState, PageHeader } from "@/components/ui/primitives.js";
 import { chartToPng, downloadDataUrl } from "@/lib/chart-image.js";
 import type { DeckSection } from "@/lib/pack-deck.js";
 import { sessionQuery } from "@/lib/queries.js";
+import { PackDataDialog } from "@/routes/reports/pack-data-dialog.js";
 import { fetchManagementPack } from "@/services/analytics.js";
 import { fetchLocations } from "@/services/locations.js";
 import { fetchDepartments } from "@/services/departments.js";
@@ -56,6 +66,17 @@ const SECTION_LABELS: Record<PackSection, string> = {
   end_users: "End users",
   compliance: "Routines and tasks",
   cartridges: "Cartridges",
+  printing: "Printing",
+  storage: "Storage",
+  internet: "Internet links",
+};
+
+/** The sections that exist only while their feature is on. */
+const SECTION_FEATURES: Partial<Record<PackSection, FeatureId>> = {
+  cartridges: "parts",
+  printing: "printLog",
+  storage: "storageLog",
+  internet: "ispMonitoring",
 };
 
 /** Sections somebody can switch off. The headline numbers are the pack itself. */
@@ -67,6 +88,10 @@ function lastCompleteMonth(): string {
   const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
   return d.toISOString().slice(0, 7);
 }
+
+/** A day in full, a month as MM-YYYY. */
+const periodOf = (label: string) =>
+  label.length === 7 ? label.split("-").reverse().join("-") : formatDate(label);
 
 /** `{label,value}` rows in the shape ChartFrame's table view wants. */
 function rowsOf(points: { label: string; value: number }[], column: string) {
@@ -85,7 +110,7 @@ const formatValue = (indicator: PackIndicator): string => {
   if (indicator.value === null) return "—";
   const value = Number.isInteger(indicator.value)
     ? String(indicator.value)
-    : indicator.value.toFixed(1);
+    : String(Number(indicator.value.toFixed(2)));
   if (!indicator.unit) return value;
   return indicator.unit === "%" ? `${value}%` : `${value} ${indicator.unit}`;
 };
@@ -175,7 +200,12 @@ function PackChart({
         title={series.title}
         description={series.description}
         window={windowLabel}
-        rows={rowsOf(series.points, series.unit)}
+        rows={rowsOf(
+          series.line
+            ? series.points.map((p) => ({ ...p, label: periodOf(p.label) }))
+            : series.points,
+          series.unit,
+        )}
         columns={["", series.unit]}
         action={
           // In the frame's control row, beside the Table toggle: floated over the
@@ -194,9 +224,18 @@ function PackChart({
       >
         {series.key === "entriesByStatus" ? (
           <CompositionChart data={withOther(series.points)} />
+        ) : series.line ? (
+          <SingleTrendChart
+            data={series.points}
+            name={series.title}
+            labelOf={periodOf}
+            unit={series.unit === "%" ? "%" : ""}
+            max={series.unit === "%" ? 100 : undefined}
+          />
         ) : (
           <RankedBarChart
-            data={withOther(series.points)}
+            // Percentages do not add up, so there is no "Other" to add them into.
+            data={series.unit === "%" ? series.points.slice(0, 10) : withOther(series.points)}
             unit={series.unit}
             colorIndex={colorIndex}
           />
@@ -219,6 +258,8 @@ export function ManagementPackPage() {
   const [deckKeys, setDeckKeys] = useState<string[] | null>(null);
   const [pickingIndicators, setPickingIndicators] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [exportingData, setExportingData] = useState(false);
+  const mayExportData = usePermission(PERMISSIONS.PACK_EXPORT) && session.modules.packExport;
 
   // Every chart on the page, by key, so the deck can find the drawn SVG rather than
   // rendering the same data a second time with a different engine.
@@ -318,6 +359,12 @@ export function ManagementPackPage() {
                 <Printer className="h-4 w-4" />
                 Print
               </Button>
+              {mayExportData ? (
+                <Button size="sm" variant="secondary" onClick={() => setExportingData(true)}>
+                  <Download className="h-4 w-4" />
+                  Data
+                </Button>
+              ) : null}
               <Button size="sm" onClick={() => void exportDeck(data)} disabled={exporting}>
                 {exporting ? <Spinner /> : <FileDown className="h-4 w-4" />}
                 {exporting ? "Building…" : "PowerPoint"}
@@ -326,6 +373,17 @@ export function ManagementPackPage() {
           ) : null
         }
       />
+
+      {data && exportingData ? (
+        <PackDataDialog
+          pack={data}
+          month={month}
+          locationId={locationId || undefined}
+          departmentId={departmentId || undefined}
+          sections={wanted}
+          onClose={() => setExportingData(false)}
+        />
+      ) : null}
 
       {/* The controls. Never printed and never in the deck: what somebody chose is
           said by the period line on the page itself. */}
@@ -367,7 +425,10 @@ export function ManagementPackPage() {
         <div className="flex flex-col gap-1 text-sm">
           <span className="font-medium">Sections</span>
           <div className="flex flex-wrap gap-3">
-            {OPTIONAL_SECTIONS.map((section) => (
+            {OPTIONAL_SECTIONS.filter((section) => {
+              const feature = SECTION_FEATURES[section];
+              return !feature || session.modules[feature];
+            }).map((section) => (
               <label key={section} className="flex items-center gap-1.5 text-sm">
                 <input
                   type="checkbox"

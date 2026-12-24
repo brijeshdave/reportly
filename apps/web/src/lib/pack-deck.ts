@@ -76,7 +76,7 @@ function figure(indicator: PackIndicator): string {
   if (indicator.value === null) return "—";
   const value = Number.isInteger(indicator.value)
     ? String(indicator.value)
-    : indicator.value.toFixed(1);
+    : String(Number(indicator.value.toFixed(2)));
   if (!indicator.unit) return value;
   return indicator.unit === "%" ? `${value}%` : `${value} ${indicator.unit}`;
 }
@@ -479,6 +479,39 @@ export async function downloadPackDeck(
       );
     } else {
       addChartGrid(five, shapes, endUserCharts, { x: 0.35, y: 1.05, w: 12.63, h: 6.1 }, 1);
+    }
+  }
+
+  // ------------------------------------------------- what is logged every day
+  // A slide each, on the same rule: nothing recorded, no slide.
+  for (const title of ["Printing", "Storage", "Internet links"]) {
+    const section = sections.find((s) => s.title === title);
+    if (!section) continue;
+    const table = section.table && section.table.rows.length > 0 ? section.table : null;
+    if (section.charts.length === 0 && !table) continue;
+    const slide = deck.addSlide();
+    frame(slide, shapes, title, period);
+    const left = { x: 0.35, y: 1.05, w: table ? 6.2 : 12.63, h: 6.1 };
+    if (section.charts.length > 0) {
+      // Beside a table there is width for one column, and so for two charts.
+      addChartGrid(
+        slide,
+        shapes,
+        table ? section.charts.slice(0, 2) : section.charts,
+        left,
+        table ? 1 : 2,
+      );
+    }
+    if (table) {
+      addTable(
+        slide,
+        shapes,
+        table.title,
+        table.columns,
+        table.rows,
+        section.charts.length > 0 ? { x: 6.75, y: 1.05, w: 6.23, h: 6.1 } : { ...left, w: 12.63 },
+        ACCENT[1]!,
+      );
     }
   }
 

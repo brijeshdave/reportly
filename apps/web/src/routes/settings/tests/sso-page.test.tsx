@@ -65,6 +65,7 @@ function renderPage(overrides: Partial<Record<SsoProviderId, RedactedSsoProvider
       printLog: false,
       storageLog: false,
       ispMonitoring: false,
+      packExport: false,
     },
     plannedWork: false,
     systemRoles: true,

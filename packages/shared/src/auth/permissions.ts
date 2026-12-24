@@ -178,6 +178,8 @@ export const PERMISSIONS = {
    * read/create/update regex, so Member does not get it by accident.
    */
   INSIGHTS_VIEW: "insights:view",
+  /** Taking the management pack's figures away as a file. Looking needs only the above. */
+  PACK_EXPORT: "pack:export",
 
   // Generated reports — shaped, grouped, printable/exportable views over the
   // journal (daily/weekly/monthly, by location/person/category…). `view` (not

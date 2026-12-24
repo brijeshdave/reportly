@@ -621,6 +621,8 @@ Switching a feature off hides it from everyone at that company and deletes nothi
   [Storage log](user/storage-log.md).
 - **Internet links** (`isp.monitoring`) — off by default. See
   [Internet links](user/isp-monitoring.md).
+- **Management pack data** (`pack.export`) — off by default. See
+  [The management pack](reporting.md#the-management-pack-a-month-on-one-page).
 
 ---
 

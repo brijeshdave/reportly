@@ -7,6 +7,7 @@ import type {
   AssetReliabilityReport,
   Insights,
   ManagementPack,
+  PackExport,
   MyDay,
   RecurrenceLink,
   RecurringIssue,
@@ -14,7 +15,7 @@ import type {
   JournalTimeline,
 } from "@reportly/shared";
 
-import { http } from "@/services/http.js";
+import { downloadPost, http } from "@/services/http.js";
 
 /** An explicit window; omitted fields let the server apply its default (90 days). */
 export interface WindowParams {
@@ -105,3 +106,11 @@ export function fetchManagementPack(params: {
   const suffix = query.toString();
   return http.get<ManagementPack>(`/insights/pack${suffix ? `?${suffix}` : ""}`);
 }
+
+/** The pack's figures as a file. The server writes it from the same pack. */
+export const exportPackData = (input: PackExport) =>
+  downloadPost(
+    "/insights/pack/export",
+    `management-pack-${input.month}.${input.format ?? "json"}`,
+    input,
+  );

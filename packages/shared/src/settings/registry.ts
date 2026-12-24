@@ -5,6 +5,7 @@
 // `schema.parse({})` yields the setting's default value.
 import { z } from "zod";
 
+import { packExportChoiceSchema } from "@/entities/analytics.js";
 import { ispAlertsSchema } from "@/entities/isp.js";
 import {
   ALL_NOTIFICATION_TYPES,
@@ -1189,6 +1190,23 @@ export const ISP_ALERTS: SettingDef<typeof ispAlertsSchema> = {
   description: "When to chase a missing service request and an expiring plan",
 };
 
+export const PACK_EXPORT_FEATURE: SettingDef<typeof featureSwitchSchema> = {
+  namespace: "pack",
+  key: "export",
+  schema: featureSwitchSchema,
+  userOverridable: false,
+  companyOverridable: true,
+  description: "Whether the management pack's figures can be exported as a data file",
+};
+
+export const PACK_EXPORT_CHOICE: SettingDef<typeof packExportChoiceSchema> = {
+  namespace: "ui",
+  key: "packExport",
+  schema: packExportChoiceSchema,
+  userOverridable: true,
+  description: "What a person last chose to put in the management pack's data file",
+};
+
 export const APPRAISAL_SETTINGS: SettingDef<typeof appraisalSettingsSchema> = {
   namespace: "reports",
   key: "appraisal",
@@ -1273,6 +1291,8 @@ export const ALL_SETTING_DEFS: readonly SettingDef[] = [
   STORAGE_LOG_FEATURE,
   ISP_FEATURE,
   ISP_ALERTS,
+  PACK_EXPORT_FEATURE,
+  PACK_EXPORT_CHOICE,
   APPRAISAL_SETTINGS,
   REPORT_ENTRY_SETTINGS,
   POINTS_LOCK_SETTINGS,
