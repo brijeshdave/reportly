@@ -17,16 +17,18 @@ import {
 } from "@reportly/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { usePermission } from "@/components/can.js";
-import { SETTING_SECTIONS } from "@/components/settings/setting-titles.js";
+import { SettingResults } from "@/components/settings/setting-results.js";
+import { SETTING_SECTIONS, settingAnchor } from "@/components/settings/setting-titles.js";
 import { SettingsNav } from "@/components/settings/settings-nav.js";
 import { SettingForm } from "@/components/settings/setting-form.js";
 import { NotificationMatrixCard } from "@/routes/settings/notification-matrix.js";
 import { Alert, Spinner } from "@/components/ui/form.js";
 import { ErrorAlert } from "@/components/ui/error-alert.js";
 import { Badge, Button, Card, PageHeader } from "@/components/ui/primitives.js";
+import { cn } from "@/lib/cn.js";
 import { errorMessage } from "@/lib/error-message.js";
 import { ChannelTestCard } from "@/routes/settings/channel-test-card.js";
 import { SystemRolesNotice } from "@/routes/settings/system-roles-card.js";
@@ -47,6 +49,17 @@ export function SettingsPage({ tab }: { tab: string }) {
   const queryClient = useQueryClient();
 
   const settings = useQuery({ queryKey: ["settings"], queryFn: fetchAllSettings });
+
+  const [query, setQuery] = useState("");
+  const [opened, setOpened] = useState<string | null>(null);
+  // Runs once the section it is in has been drawn, which may be a section away.
+  useEffect(() => {
+    if (!opened) return;
+    const card = document.getElementById(opened);
+    card?.scrollIntoView({ block: "center" });
+    const timer = setTimeout(() => setOpened(null), 2500);
+    return () => clearTimeout(timer);
+  }, [opened, tab]);
 
   const save = useMutation({
     mutationFn: ({ def, value }: { def: SettingDef; value: unknown }) =>
@@ -70,6 +83,10 @@ export function SettingsPage({ tab }: { tab: string }) {
     ]),
   );
 
+  /** Marks the card a search opened, for as long as it takes to see it. */
+  const spot = (anchor: string) =>
+    cn("rounded-2xl transition-shadow", opened === anchor && "ring-2 ring-primary");
+
   return (
     <>
       <PageHeader
@@ -81,9 +98,26 @@ export function SettingsPage({ tab }: { tab: string }) {
       <div className="grid gap-6 lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-10">
         <SettingsNav
           active={activeTab}
-          onSelect={(id) => void navigate({ search: { tab: id }, replace: true })}
+          onSelect={(id) => {
+            setQuery("");
+            void navigate({ search: { tab: id }, replace: true });
+          }}
+          query={query}
+          onQuery={setQuery}
         />
-        <div className="flex min-w-0 max-w-3xl flex-col gap-4">
+        {query.trim() !== "" ? (
+          <div className="min-w-0 max-w-3xl">
+            <SettingResults
+              query={query}
+              onOpen={(id, anchor) => {
+                setQuery("");
+                setOpened(anchor);
+                void navigate({ search: { tab: id }, replace: true });
+              }}
+            />
+          </div>
+        ) : null}
+        <div className="flex min-w-0 max-w-3xl flex-col gap-4" hidden={query.trim() !== ""}>
           <h2 className="text-lg font-semibold">{section.label}</h2>
           {activeTab === "features" ? (
             <p className="text-sm text-muted-foreground">
@@ -95,51 +129,63 @@ export function SettingsPage({ tab }: { tab: string }) {
             </p>
           ) : null}
           {activeTab === "debug" ? (
-            <DebugCard />
+            <div id="setting-debug-mode">
+              <DebugCard />
+            </div>
           ) : (
             <>
               {activeTab === "access" ? <SystemRolesNotice /> : null}
               {section.defs
                 .filter((def) => !hasOwnCard(def))
                 .map((def) => (
-                  <SettingForm
+                  <div
                     key={`${def.namespace}.${def.key}`}
-                    def={def}
-                    value={
-                      (byKey.get(`${def.namespace}.${def.key}`) ?? {}) as Record<string, unknown>
-                    }
-                    disabled={!canManage}
-                    onSave={(value) => save.mutateAsync({ def, value })}
-                  />
+                    id={settingAnchor(def)}
+                    className={spot(settingAnchor(def))}
+                  >
+                    <SettingForm
+                      def={def}
+                      value={
+                        (byKey.get(`${def.namespace}.${def.key}`) ?? {}) as Record<string, unknown>
+                      }
+                      disabled={!canManage}
+                      onSave={(value) => save.mutateAsync({ def, value })}
+                    />
+                  </div>
                 ))}
               {/* Only where the channels are configured — it is a way to send mail
                 from this installation's server, so it sits with that. */}
               {activeTab === "channels" ? <ChannelTestCard disabled={!canManage} /> : null}
               {activeTab === "notifications" ? (
-                <NotificationMatrixCard
-                  // Whatever is stored, else the catalogue's own defaults — so the
-                  // grid shows what is actually being sent today, not a blank slate.
-                  matrix={
-                    (byKey.get(
-                      `${NOTIFICATION_MATRIX.namespace}.${NOTIFICATION_MATRIX.key}`,
-                    ) as NotificationMatrix) ?? {}
-                  }
-                  delivery={
-                    (byKey.get(
-                      `${NOTIFICATION_DELIVERY.namespace}.${NOTIFICATION_DELIVERY.key}`,
-                    ) as NotificationDeliverySettings) ?? defaultFor(NOTIFICATION_DELIVERY)
-                  }
-                  lanes={
-                    (byKey.get(
-                      `${NOTIFICATION_LANE_OVERRIDES.namespace}.${NOTIFICATION_LANE_OVERRIDES.key}`,
-                    ) as NotificationLaneOverrides) ?? {}
-                  }
-                  disabled={!canManage}
-                  onSave={(value) => save.mutateAsync({ def: NOTIFICATION_MATRIX, value })}
-                  onSaveLanes={(value) =>
-                    save.mutateAsync({ def: NOTIFICATION_LANE_OVERRIDES, value })
-                  }
-                />
+                <div
+                  id="setting-notifications-matrix"
+                  className={spot("setting-notifications-matrix")}
+                >
+                  <NotificationMatrixCard
+                    // Whatever is stored, else the catalogue's own defaults — so the
+                    // grid shows what is actually being sent today, not a blank slate.
+                    matrix={
+                      (byKey.get(
+                        `${NOTIFICATION_MATRIX.namespace}.${NOTIFICATION_MATRIX.key}`,
+                      ) as NotificationMatrix) ?? {}
+                    }
+                    delivery={
+                      (byKey.get(
+                        `${NOTIFICATION_DELIVERY.namespace}.${NOTIFICATION_DELIVERY.key}`,
+                      ) as NotificationDeliverySettings) ?? defaultFor(NOTIFICATION_DELIVERY)
+                    }
+                    lanes={
+                      (byKey.get(
+                        `${NOTIFICATION_LANE_OVERRIDES.namespace}.${NOTIFICATION_LANE_OVERRIDES.key}`,
+                      ) as NotificationLaneOverrides) ?? {}
+                    }
+                    disabled={!canManage}
+                    onSave={(value) => save.mutateAsync({ def: NOTIFICATION_MATRIX, value })}
+                    onSaveLanes={(value) =>
+                      save.mutateAsync({ def: NOTIFICATION_LANE_OVERRIDES, value })
+                    }
+                  />
+                </div>
               ) : null}
             </>
           )}

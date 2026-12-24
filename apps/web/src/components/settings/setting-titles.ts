@@ -50,6 +50,9 @@ const TITLES: Record<string, string> = {
   "debug.mode": "Debug mode",
 };
 
+/** The card a search result opens at. */
+export const settingAnchor = (def: SettingDef) => `setting-${def.namespace}-${def.key}`;
+
 /** What a setting is called on screen. */
 export function settingTitle(def: SettingDef): string {
   const feature = featureForSetting(def.namespace, def.key);
@@ -112,19 +115,3 @@ export const SETTING_SECTIONS: SettingSection[] = (() => {
     (place) => ({ ...place, defs: byId.get(place.id)! }),
   );
 })();
-
-/** The settings a search finds, by title, description or the name of a field. */
-export function matchingSettings(section: SettingSection, query: string): SettingDef[] {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  return section.defs.filter((def) => {
-    const text = [
-      section.label,
-      settingTitle(def),
-      def.description,
-      ...describeSettingSchema(def.schema).map((f) => f.label),
-    ]
-      .join(" ")
-      .toLowerCase();
-    return words.every((word) => text.includes(word));
-  });
-}

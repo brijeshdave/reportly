@@ -29,7 +29,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Missed counters go up the line**: a reminder, then the site's managers, then the head of
   a department you choose. Sites now have managers.
 - **Four print log reports**: every entry, totals by day, week by week and entries by person.
-- **Settings** has a grouped menu and a search instead of a row of tabs, plain names for every
+- **Settings** has a grouped menu instead of a row of tabs, a search that finds any setting, field
+  or notification and opens it, plain names for every
   setting, and the feature switches together in one place.
 - **Snipe-IT sync**: a Categories tab, with one choice per category: sync, only update or leave out. Devices with cartridges or
   counters are never retyped, retired or removed, and anything outside the chosen categories

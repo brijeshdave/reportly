@@ -47,22 +47,27 @@ test("a setting is found by searching, without knowing where it lives", async ({
   await page.screenshot({ path: "test-results/settings-page.png" });
   await page.getByLabel("Find a setting").fill("zzz");
   await expect(page.getByText("No setting matches that.")).toBeVisible();
-  await page.getByLabel("Find a setting").fill("backup");
-  await page.getByRole("button", { name: /^Backups/ }).click();
-  await expect(page).toHaveURL(/tab=backups/);
-  await expect(page.getByRole("heading", { name: "Database backups" })).toBeVisible();
+  // One field deep inside a setting, by a word people use for it.
+  await page.getByLabel("Find a setting").fill("2fa grace");
   await page.screenshot({ path: "test-results/settings-search.png" });
+  await page.getByRole("button", { name: /^Grace days/ }).click();
+  await expect(page).toHaveURL(/tab=auth/);
+  await expect(page.locator("#setting-auth-twoFactor")).toBeInViewport();
+  await page.screenshot({ path: "test-results/settings-found.png" });
+  // One that is not on this page at all.
+  await page.getByLabel("Find a setting").fill("site manager");
+  await page.getByRole("link", { name: /Printer counter reminders/ }).click();
+  await expect(page).toHaveURL(/print-log/);
+  await page.goto("/settings?tab=notifications");
+  await expect(page.getByRole("heading", { name: "Delivery" })).toBeVisible();
   // Nothing may scroll sideways, on a desk or on a phone.
   const overflow = () =>
     page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
   expect(await overflow()).toBeLessThanOrEqual(0);
-  await page.getByLabel("Find a setting").fill("");
   await page.setViewportSize({ width: 390, height: 800 });
-  await page
-    .getByLabel("Settings section", { exact: true })
-    .selectOption({ label: "Notifications" });
-  await expect(page).toHaveURL(/tab=notifications/);
+  await page.getByLabel("Settings section", { exact: true }).selectOption({ label: "Backups" });
+  await expect(page).toHaveURL(/tab=backups/);
   await page.screenshot({ path: "test-results/settings-phone.png" });
 });

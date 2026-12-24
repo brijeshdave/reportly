@@ -1,17 +1,11 @@
 // Author: Brijesh Dave <https://github.com/brijeshdave>
-// The Settings page's own menu: every section in a named group, and a search across the
-// settings inside them. A row of tabs stopped fitting once there were more than a dozen.
+// The Settings page's own menu: every section in a named group, under the search box. A row of tabs stopped fitting once there were more than a dozen.
 import { PERMISSIONS } from "@reportly/shared";
 import { Link } from "@tanstack/react-router";
 import { Search } from "lucide-react";
-import { useState } from "react";
 
 import { usePermission } from "@/components/can.js";
-import {
-  SETTING_SECTIONS,
-  matchingSettings,
-  settingTitle,
-} from "@/components/settings/setting-titles.js";
+import { SETTING_SECTIONS } from "@/components/settings/setting-titles.js";
 import { Input, Select } from "@/components/ui/form.js";
 import { cn } from "@/lib/cn.js";
 
@@ -20,17 +14,15 @@ const GROUPS = [...new Set(SETTING_SECTIONS.map((s) => s.group))];
 export function SettingsNav({
   active,
   onSelect,
+  query,
+  onQuery,
 }: {
   active: string;
+  query: string;
+  onQuery: (query: string) => void;
   onSelect: (id: string) => void;
 }) {
-  const [query, setQuery] = useState("");
   const mayFeatures = usePermission(PERMISSIONS.FEATURES_MANAGE);
-  const searching = query.trim() !== "";
-  const found = SETTING_SECTIONS.map((section) => ({
-    section,
-    hits: searching ? matchingSettings(section, query) : [],
-  })).filter(({ hits }) => !searching || hits.length > 0);
 
   return (
     <div className="space-y-4 lg:sticky lg:top-4 lg:self-start">
@@ -45,12 +37,12 @@ export function SettingsNav({
           placeholder="Find a setting"
           className="pl-9"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => onQuery(e.target.value)}
         />
       </div>
 
       {/* Too long a list to scroll past on a phone, so it folds into one box there. */}
-      <div className={cn("lg:hidden", searching && "hidden")}>
+      <div className="lg:hidden">
         <Select
           aria-label="Settings section"
           value={active}
@@ -68,19 +60,15 @@ export function SettingsNav({
         </Select>
       </div>
 
-      <nav
-        aria-label="Settings sections"
-        className={cn("space-y-4", searching ? "block" : "hidden lg:block")}
-      >
+      <nav aria-label="Settings sections" className="hidden space-y-4 lg:block">
         {GROUPS.map((group) => {
-          const mine = found.filter(({ section }) => section.group === group);
-          if (mine.length === 0) return null;
+          const mine = SETTING_SECTIONS.filter((s) => s.group === group);
           return (
             <div key={group}>
               <h2 className="px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 {group}
               </h2>
-              {mine.map(({ section, hits }) => {
+              {mine.map((section) => {
                 const selected = section.id === active;
                 return (
                   <button
@@ -96,34 +84,24 @@ export function SettingsNav({
                     )}
                   >
                     {section.label}
-                    {hits.length > 0 ? (
-                      <span className="block text-xs font-normal text-muted-foreground">
-                        {hits.map(settingTitle).join(", ")}
-                      </span>
-                    ) : null}
                   </button>
                 );
               })}
             </div>
           );
         })}
-        {found.length === 0 ? (
-          <p className="px-3 text-sm text-muted-foreground">No setting matches that.</p>
-        ) : null}
       </nav>
 
-      {searching ? null : (
-        <div className="flex flex-col gap-1 border-t border-border px-3 pt-3 text-sm">
-          {mayFeatures ? (
-            <Link to="/settings/features" className="text-primary hover:underline">
-              Features by company
-            </Link>
-          ) : null}
-          <Link to="/settings/sso" className="text-primary hover:underline">
-            Single sign-on
+      <div className="flex flex-col gap-1 border-t border-border px-3 pt-3 text-sm">
+        {mayFeatures ? (
+          <Link to="/settings/features" className="text-primary hover:underline">
+            Features by company
           </Link>
-        </div>
-      )}
+        ) : null}
+        <Link to="/settings/sso" className="text-primary hover:underline">
+          Single sign-on
+        </Link>
+      </div>
     </div>
   );
 }
