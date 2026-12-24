@@ -114,6 +114,19 @@ notifications and audit rows carry its number or id and never its subject or tex
 evidence is worked out by the server and copied in on issue, so it cannot be typed or
 altered, and later work does not change it.
 
+### How is a memo note kept from the person it is about?
+
+`seenBy` in `features/memos/people-repo.ts` leaves out notes about the reader before it looks at
+any permission, so even `memos:read-all` does not show somebody their own. Every read goes
+through it. A memo copies its notes when it is issued, and the copy is what its reader sees.
+
+### Where are the ready-made memo templates?
+
+In code, `READY_MEMO_TEMPLATES` in `packages/shared/src/entities/memo-template.ts`. A company's
+change to one is a row in `memo_templates` with that `ready_id`; deleting the row brings the
+original back. Drafts have their blanks filled in when saved, so changing a template never
+touches a memo.
+
 ### Why did deleting a starter group not bring it back?
 
 `STARTER_GROUPS` in the seed offers each group once and records the name in the

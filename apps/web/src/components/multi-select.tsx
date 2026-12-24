@@ -21,6 +21,7 @@ interface Coords {
 
 export function MultiSelect({
   id,
+  name,
   values,
   onChange,
   options,
@@ -32,6 +33,8 @@ export function MultiSelect({
 }: {
   /** Put `Field`'s id here, or its `<label for>` points at nothing. */
   id?: string;
+  /** The form's name for it, so a failed save can find it and move the focus here. */
+  name?: string;
   values: string[];
   onChange: (values: string[]) => void;
   options: SelectOption[];
@@ -157,6 +160,7 @@ export function MultiSelect({
       <button
         ref={buttonRef}
         id={id}
+        name={name}
         type="button"
         disabled={disabled}
         aria-label={ariaLabel}

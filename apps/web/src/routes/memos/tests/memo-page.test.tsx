@@ -20,6 +20,10 @@ const api = vi.hoisted(() => ({
   fetchMemoPeople: vi.fn(),
   fetchMemoSettings: vi.fn(),
   fetchMemoEvidence: vi.fn(),
+  createMemos: vi.fn(),
+  fetchMemoFigures: vi.fn(),
+  fetchMemoTemplates: vi.fn(),
+  fetchOpenNotes: vi.fn(),
 }));
 vi.mock("@/services/memos.js", () => api);
 vi.mock("@tanstack/react-router", () => ({
@@ -29,7 +33,14 @@ vi.mock("@tanstack/react-router", () => ({
 
 import { MemoPage } from "@/routes/memos/memo-page.js";
 
-const nothing = { edit: false, acknowledge: false, reply: false, close: false, withdraw: false };
+const nothing = {
+  edit: false,
+  acknowledge: false,
+  reply: false,
+  close: false,
+  withdraw: false,
+  followUp: false,
+};
 const memo: MemoDetail = {
   id: "m1",
   number: 7,
@@ -45,6 +56,12 @@ const memo: MemoDetail = {
   issuedAt: "2026-12-01T05:00:00.000Z",
   acknowledgedAt: null,
   repliedAt: null,
+  replyBy: null,
+  followUpOn: null,
+  outcome: null,
+  batchId: null,
+  notes: [],
+  follows: null,
   companyName: "Acme",
   recipientDesignation: null,
   issuerDesignation: "Manager",

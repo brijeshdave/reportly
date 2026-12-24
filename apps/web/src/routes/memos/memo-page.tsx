@@ -1,6 +1,14 @@
 // Author: Brijesh Dave <https://github.com/brijeshdave>
 // One memo as a letter, with what the reader may do about it. Prints on one sheet.
-import { MEMO_LEVEL_LABELS, type MemoDetail, formatDate, formatDateTime } from "@reportly/shared";
+import {
+  MEMO_LEVEL_LABELS,
+  MEMO_OUTCOMES,
+  MEMO_OUTCOME_LABELS,
+  type MemoDetail,
+  type MemoOutcome,
+  formatDate,
+  formatDateTime,
+} from "@reportly/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Pencil, Printer, Send } from "lucide-react";
@@ -8,10 +16,12 @@ import { type ReactNode, useState } from "react";
 
 import { ConfirmDialog } from "@/components/confirm-dialog.js";
 import { ErrorAlert } from "@/components/ui/error-alert.js";
-import { Alert, Field, Spinner, Textarea } from "@/components/ui/form.js";
+import { Alert, Field, Select, Spinner, Textarea } from "@/components/ui/form.js";
 import { Button, Card, PageHeader } from "@/components/ui/primitives.js";
 import { EvidenceView } from "@/routes/memos/evidence-view.js";
 import { LevelBadge, StatusBadge } from "@/routes/memos/memo-badges.js";
+import { refreshMemos } from "@/routes/memos/refresh.js";
+import { NoteList } from "@/routes/memos/note-list.js";
 import { MemoEditor } from "@/routes/memos/memo-editor.js";
 import {
   acknowledgeMemo,
@@ -29,7 +39,16 @@ const Back = () => (
   </Link>
 );
 
-export function MemoPage({ memoId }: { memoId: string }) {
+export function MemoPage({
+  memoId,
+  to,
+  follows,
+}: {
+  memoId: string;
+  /** Who a new one starts out addressed to, and the memo it comes after. */
+  to?: string;
+  follows?: string;
+}) {
   const isNew = memoId === "new";
   const [editing, setEditing] = useState(false);
   const memo = useQuery({
@@ -40,10 +59,10 @@ export function MemoPage({ memoId }: { memoId: string }) {
   if (isNew) {
     return (
       <>
-        <PageHeader title="Write a memo" />
+        <PageHeader title={follows ? "Write the next memo" : "Write a memo"} />
         <Back />
         <div className="mt-4">
-          <MemoEditor />
+          <MemoEditor to={to} follows={follows} />
         </div>
       </>
     );
@@ -74,7 +93,18 @@ export function MemoPage({ memoId }: { memoId: string }) {
           </div>
         }
       />
-      <Back />
+      <div className="no-print flex flex-wrap gap-4">
+        <Back />
+        {data.batchId ? (
+          <Link
+            to="/memos/batches/$batchId"
+            params={{ batchId: data.batchId }}
+            className="text-sm font-medium text-primary hover:underline"
+          >
+            Written together with others
+          </Link>
+        ) : null}
+      </div>
       <div className="mt-4">
         {editing && data.may.edit ? (
           <MemoEditor memo={data} onSaved={() => setEditing(false)} />
@@ -142,8 +172,26 @@ function Letter({ memo }: { memo: MemoDetail }) {
         <Row label="About">
           {memo.type} · {MEMO_LEVEL_LABELS[memo.level]}
         </Row>
+        {memo.follows ? (
+          <Row label="After">
+            <Link
+              to="/memos/$memoId"
+              params={{ memoId: memo.follows.id }}
+              className="text-primary hover:underline"
+            >
+              Memo no. {memo.follows.number}
+            </Link>
+          </Row>
+        ) : null}
+        {memo.replyBy ? <Row label="Reply by">{formatDate(memo.replyBy)}</Row> : null}
+        {memo.followUpOn ? <Row label="Review on">{formatDate(memo.followUpOn)}</Row> : null}
       </dl>
       <Words>{memo.body}</Words>
+      {memo.notes.length > 0 ? (
+        <Part title="What was noted">
+          <NoteList notes={memo.notes} />
+        </Part>
+      ) : null}
       {memo.evidence ? (
         <Part
           title={`From the record, ${formatDate(memo.evidence.from)} to ${formatDate(memo.evidence.to)}`}
@@ -161,6 +209,9 @@ function Letter({ memo }: { memo: MemoDetail }) {
       ) : null}
       {memo.closedAt ? (
         <Part title={`Closed on ${formatDate(memo.closedAt)}`}>
+          {memo.outcome ? (
+            <p className="text-sm font-medium">{MEMO_OUTCOME_LABELS[memo.outcome]}</p>
+          ) : null}
           {memo.closedNote ? <Words>{memo.closedNote}</Words> : null}
         </Part>
       ) : null}
@@ -174,6 +225,7 @@ function Actions({ memo, onEdit }: { memo: MemoDetail; onEdit: () => void }) {
   const [text, setText] = useState("");
   const [asking, setAsking] = useState<"issue" | "discard" | null>(null);
   const [withdrawing, setWithdrawing] = useState(false);
+  const [outcome, setOutcome] = useState<MemoOutcome | "">("");
   const words = text.trim() || null;
   const act = useMutation({
     mutationFn: (run: () => Promise<MemoDetail>) => run(),
@@ -181,7 +233,7 @@ function Actions({ memo, onEdit }: { memo: MemoDetail; onEdit: () => void }) {
       setText("");
       setWithdrawing(false);
       queryClient.setQueryData(["memos", "one", memo.id], saved);
-      await queryClient.invalidateQueries({ queryKey: ["memos", "list"] });
+      await refreshMemos(queryClient);
     },
   });
   const { may } = memo;
@@ -247,9 +299,37 @@ function Actions({ memo, onEdit }: { memo: MemoDetail; onEdit: () => void }) {
         </Card>
       ) : may.close ? (
         <Card className="space-y-4 p-6">
-          {box("Closing note", `Optional. ${memo.recipientName} can read it.`)}
-          {button("Close memo", () => closeMemo(memo.id, words))}
+          <Field label="How did it go?">
+            {(aria) => (
+              <Select
+                {...aria}
+                value={outcome}
+                onChange={(e) => setOutcome(e.target.value as MemoOutcome | "")}
+              >
+                <option value="">Not said</option>
+                {MEMO_OUTCOMES.map((value) => (
+                  <option key={value} value={value}>
+                    {MEMO_OUTCOME_LABELS[value]}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          {box("Closing note", `Optional. ${memo.recipientName} can read both.`)}
+          {button("Close memo", () =>
+            closeMemo(memo.id, { note: words, outcome: outcome || null }),
+          )}
         </Card>
+      ) : null}
+      {may.followUp && memo.recipientId ? (
+        <Link
+          to="/memos/$memoId"
+          params={{ memoId: "new" }}
+          search={{ to: memo.recipientId, follows: memo.id }}
+          className="mr-4 text-sm font-medium text-primary hover:underline"
+        >
+          Write the next memo
+        </Link>
       ) : null}
       {may.withdraw && !withdrawing ? (
         <Button
@@ -275,7 +355,7 @@ function Actions({ memo, onEdit }: { memo: MemoDetail; onEdit: () => void }) {
         onConfirm={async () => {
           if (asking === "discard") {
             await discardMemo(memo.id);
-            await queryClient.invalidateQueries({ queryKey: ["memos", "list"] });
+            await refreshMemos(queryClient);
             await navigate({ to: "/memos", search: { tab: "given" } });
           } else {
             await act.mutateAsync(() => issueMemo(memo.id));

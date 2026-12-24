@@ -300,3 +300,265 @@ it("reminds somebody once, and only of what they have not read", async () => {
   await runMemoReminders(later);
   expect((await queued()).map((j) => [j.type, j.userIds])).toEqual([["memo.unread", [worker.id]]]);
 });
+
+describe("notes", () => {
+  const note = (cookie: string, personIds: string[], more: object = {}) =>
+    as(cookie, "POST", "/memos/notes", {
+      personIds,
+      type: "Work not done",
+      day: today,
+      text: "Left the rack unlabelled",
+      ...more,
+    });
+  const recordOf = async (cookie: string, id = worker.id) =>
+    (await as(cookie, "GET", `/memos/people/${id}/record`)).json();
+
+  it("are read by the writer and those above, and never by the person", async () => {
+    // The worker is given every right there is, and still must not find it.
+    const [admins] = await db.select().from(roles).where(eq(roles.name, "Memo admin"));
+    const [group] = await db.insert(groups).values({ name: "Everything" }).returning();
+    await db.insert(groupRoles).values({ groupId: group!.id, roleId: admins!.id });
+    await db.insert(groupUsers).values([
+      { groupId: group!.id, userId: worker.id },
+      { groupId: group!.id, userId: head.id },
+    ]);
+    expect((await note(manager.cookie, [worker.id])).json()).toEqual({ added: 1 });
+    const { notes } = await recordOf(manager.cookie);
+    expect(notes).toMatchObject([{ text: "Left the rack unlabelled", mayEdit: true }]);
+    expect((await recordOf(head.cookie)).notes).toMatchObject([{ mayEdit: false }]);
+
+    const { id } = notes[0];
+    const words = { type: "Conduct", day: today, text: "x" };
+    expect((await as(worker.cookie, "PUT", `/memos/notes/${id}`, words)).statusCode).toBe(404);
+    expect((await as(worker.cookie, "DELETE", `/memos/notes/${id}`)).statusCode).toBe(404);
+    expect((await as(worker.cookie, "GET", `/memos/people/${worker.id}/record`)).statusCode).toBe(
+      404,
+    );
+    const span = `/memos/summary?from=${addDays(today, -5)}&to=${today}`;
+    expect((await as(worker.cookie, "GET", span)).json().people).toEqual([]);
+    expect(await queued()).toEqual([]);
+    expect(JSON.stringify(await db.select().from(auditEvents))).not.toContain("unlabelled");
+  });
+
+  it("stay inside the reporting line, and cannot be about tomorrow", async () => {
+    expect((await note(manager.cookie, [worker.id, peer.id])).statusCode).toBe(400);
+    expect((await note(manager.cookie, [worker.id], { day: addDays(today, 1) })).statusCode).toBe(
+      400,
+    );
+    expect(await recordOf(manager.cookie)).toMatchObject({ notes: [] });
+  });
+
+  it("are copied into the memo that uses them, and fixed from then on", async () => {
+    await note(manager.cookie, [worker.id]);
+    const [{ id }] = (await recordOf(manager.cookie)).notes;
+    const made = await as(manager.cookie, "POST", "/memos", draft(worker.id, { noteIds: [id] }));
+    expect(made.json().notes).toMatchObject([{ id, text: "Left the rack unlabelled" }]);
+    // Taken, so a second memo cannot rest on it too.
+    const second = await as(manager.cookie, "POST", "/memos", draft(worker.id, { noteIds: [id] }));
+    expect(second.json().error.fields.noteIds).toContain("no longer free");
+    // Still the draft's own to keep when it is saved again.
+    const url = `/memos/${made.json().id}`;
+    const again = await as(manager.cookie, "PUT", url, draft(worker.id, { noteIds: [id] }));
+    expect(again.json().notes).toHaveLength(1);
+    await as(manager.cookie, "POST", `${url}/issue`);
+    expect((await as(worker.cookie, "GET", url)).json().notes).toMatchObject([
+      { text: "Left the rack unlabelled" },
+    ]);
+    expect((await as(manager.cookie, "DELETE", `/memos/notes/${id}`)).statusCode).toBe(409);
+    // Withdrawn, it keeps its copy and the note can go in the one written instead.
+    await as(manager.cookie, "POST", `${url}/withdraw`, { reason: "Wrong date" });
+    expect((await as(manager.cookie, "GET", "/memos/notes")).json()).toMatchObject([
+      { id, memoId: null },
+    ]);
+    expect((await as(worker.cookie, "GET", url)).json().notes).toHaveLength(1);
+  });
+
+  it("are free again when the draft is thrown away", async () => {
+    await note(manager.cookie, [worker.id]);
+    const [{ id }] = (await recordOf(manager.cookie)).notes;
+    const made = await as(manager.cookie, "POST", "/memos", draft(worker.id, { noteIds: [id] }));
+    await as(manager.cookie, "DELETE", `/memos/${made.json().id}`);
+    expect((await recordOf(manager.cookie)).notes).toMatchObject([{ memoId: null }]);
+  });
+
+  it("put somebody on the list, and the last memo raises the next level", async () => {
+    const mine = async () => (await as(manager.cookie, "GET", "/memos/people/figures")).json()[0];
+    expect(await mine()).toMatchObject({ attention: false, suggestedLevel: "reminder" });
+    for (let i = 0; i < 3; i += 1) await note(manager.cookie, [worker.id]);
+    expect(await mine()).toMatchObject({ notes: 3, attention: true });
+    const id = await issued({ level: "reminder" });
+    expect(await mine()).toMatchObject({ lastLevel: "reminder", suggestedLevel: "warning" });
+    await as(manager.cookie, "POST", `/memos/${id}/withdraw`, { reason: "Mistake" });
+    expect(await mine()).toMatchObject({ memos: 0, suggestedLevel: "reminder" });
+  });
+});
+
+describe("several people at once", () => {
+  let other: Person;
+  beforeEach(async () => {
+    other = await person("Second", null);
+    const [line] = await db
+      .select()
+      .from(departmentUsers)
+      .where(eq(departmentUsers.userId, worker.id));
+    await db
+      .insert(departmentUsers)
+      .values({ departmentId: line!.departmentId, userId: other.id, reportsToId: manager.id });
+  });
+  const several = (ids: string[], more: object = {}) => {
+    const { recipientId: _one, ...words } = draft("");
+    return as(manager.cookie, "POST", "/memos/batches", { ...words, recipientIds: ids, ...more });
+  };
+
+  it("gives each their own, filled in, and tells nobody about the others", async () => {
+    const made = await several([worker.id, other.id, worker.id], {
+      subject: "For {name}",
+      body: "Dear {Name},\n{overdue tasks}\n{manager}",
+    });
+    expect(made.json()).toMatchObject({ memos: 2 });
+    const url = `/memos/batches/${made.json().batchId}`;
+    const drafts = (await as(manager.cookie, "GET", url)).json();
+    expect(drafts.map((m: { subject: string }) => m.subject)).toEqual(["For Second", "For Worker"]);
+    expect(drafts[0].body).toBe("Dear Second,\nnone on record\nManager");
+    // Another manager's batch is not there, even for the one above.
+    expect((await as(peer.cookie, "GET", url)).statusCode).toBe(404);
+
+    expect((await as(manager.cookie, "POST", `${url}/issue`)).json()).toEqual({
+      issued: 2,
+      failed: [],
+    });
+    const theirs = (await as(worker.cookie, "GET", "/memos")).json();
+    expect(theirs).toMatchObject([{ recipientName: "Worker", batchId: null }]);
+    expect(JSON.stringify(theirs)).not.toContain("Second");
+    expect((await queued()).map((j) => j.userIds)).toHaveLength(2);
+  });
+
+  it("writes none if one is out of reach, and issues the rest if one moves away", async () => {
+    const refused = await several([worker.id, peer.id]);
+    expect(refused.json().error.fields.recipientIds).toContain("your reporting line");
+    expect(await db.select().from(memos)).toEqual([]);
+
+    const { batchId } = (await several([worker.id, other.id])).json();
+    await db
+      .update(departmentUsers)
+      .set({ reportsToId: head.id })
+      .where(eq(departmentUsers.userId, other.id));
+    const result = await as(manager.cookie, "POST", `/memos/batches/${batchId}/issue`);
+    expect(result.json()).toMatchObject({ issued: 1, failed: [{ name: "Second" }] });
+  });
+
+  it("refuses a blank it cannot fill", async () => {
+    const res = await several([worker.id], { body: "Dear {nmae}" });
+    expect(res.json().error.fields.body).toContain("{nmae}");
+  });
+});
+
+describe("templates", () => {
+  const all = async (cookie: string) => (await as(cookie, "GET", "/memos/templates")).json();
+  it("start ready-made, take a company's version, and go back", async () => {
+    const before = await all(manager.cookie);
+    expect(before.length).toBeGreaterThanOrEqual(7);
+    const one = before.find((t: { readyId: string }) => t.readyId === "conduct");
+    const { id: _id, ...words } = one;
+    expect((await as(manager.cookie, "POST", "/memos/templates", words)).statusCode).toBe(403);
+    expect((await as(worker.cookie, "GET", "/memos/templates")).statusCode).toBe(403);
+
+    const saved = await as(admin, "POST", "/memos/templates", { ...words, isActive: false });
+    expect(saved.statusCode, saved.body).toBe(201);
+    // Off for those who write, still there for those who look after them.
+    expect(await all(manager.cookie)).toHaveLength(before.length - 1);
+    expect(await all(admin)).toHaveLength(before.length);
+    expect((await as(admin, "POST", "/memos/templates", words)).statusCode).toBe(409);
+    await as(admin, "DELETE", `/memos/templates/${saved.json().id}`);
+    expect(await all(manager.cookie)).toEqual(before);
+  });
+
+  it("can be added, with a subject of their own that a memo may then use", async () => {
+    const own = {
+      ...{ name: "Phone use", type: "Phone at work", level: "reminder" },
+      ...{ subject: "Phone", body: "Dear {name}" },
+    };
+    expect((await as(admin, "POST", "/memos/templates", own)).statusCode).toBe(201);
+    const twice = await as(admin, "POST", "/memos/templates", { ...own, name: "phone USE" });
+    expect(twice.statusCode).toBe(409);
+    const memo = await as(
+      manager.cookie,
+      "POST",
+      "/memos",
+      draft(worker.id, { type: "Phone at work" }),
+    );
+    expect(memo.statusCode, memo.body).toBe(201);
+  });
+});
+
+describe("after it is issued", () => {
+  it("chases the reply, tells the writer none came, then says to look again", async () => {
+    const replyBy = addDays(today, 2);
+    const followUpOn = addDays(today, 5);
+    const id = await issued({ replyBy, followUpOn });
+    await as(worker.cookie, "POST", `/memos/${id}/acknowledge`, {});
+    const noon = startOfDayIn(today, await timezoneFor(COMPANY)).getTime() + 12 * 3_600_000;
+    const on = async (days: number, hours = 0) => {
+      await getNotificationQueue().drain(true);
+      const at = new Date(noon + days * 86_400_000 + hours * 3_600_000);
+      await runMemoReminders(at);
+      return (await queued()).map((j) => [j.type, j.userIds]);
+    };
+    expect(await on(1)).toEqual([]);
+    expect(await on(2, -6)).toEqual([]); // not at six in the morning
+    expect(await on(2)).toEqual([["memo.reply-due", [worker.id]]]);
+    expect(await on(2, 1)).toEqual([]);
+    expect(await on(3)).toEqual([["memo.no-reply", [manager.id]]]);
+    expect(await on(5)).toEqual([["memo.follow-up", [manager.id]]]);
+    expect(await on(6)).toEqual([]);
+  });
+
+  it("says nothing of a reply that came", async () => {
+    const id = await issued({ replyBy: today });
+    await as(worker.cookie, "POST", `/memos/${id}/acknowledge`, { reply: "Sorry" });
+    await getNotificationQueue().drain(true);
+    await runMemoReminders(new Date(Date.now() + 2 * 86_400_000));
+    expect(await queued()).toEqual([]);
+  });
+
+  it("closes with how it went, even unanswered once the day comes, and leads to the next", async () => {
+    const id = await issued({ followUpOn: addDays(today, 5) });
+    const close = () =>
+      as(manager.cookie, "POST", `/memos/${id}/close`, { outcome: "not_improved" });
+    expect((await close()).statusCode).toBe(409);
+    await db.update(memos).set({ followUpOn: today }).where(eq(memos.id, id));
+    expect((await close()).json()).toMatchObject({ status: "closed", outcome: "not_improved" });
+
+    const next = await as(manager.cookie, "POST", "/memos", draft(worker.id, { followsId: id }));
+    expect(next.json().follows).toMatchObject({ id, number: 1 });
+    const span = `/memos/summary?from=${addDays(today, -40)}&to=${today}`;
+    expect((await as(manager.cookie, "GET", span)).json()).toMatchObject({
+      people: [{ id: worker.id, warnings: 1, notImproved: 1 }],
+      types: [{ type: "Irregularity", warnings: 1 }],
+      months: [{ month: today.slice(0, 7), warnings: 1 }],
+    });
+    expect((await as(peer.cookie, "GET", span)).json().people).toEqual([]);
+  });
+
+  it("still opens one issued before any of this existed", async () => {
+    const id = await issued({ evidence: { from: today, to: today, kinds: ["tasks"] } });
+    const old = { from: today, to: today, tasks: [], routines: null, activity: null };
+    await db
+      .update(memos)
+      .set({ evidence: old as never, notes: null })
+      .where(eq(memos.id, id));
+    const res = await as(worker.cookie, "GET", `/memos/${id}`);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toMatchObject({ notes: [], evidence: { late: null } });
+  });
+
+  it("will not issue with a reply day that has passed", async () => {
+    const made = await as(manager.cookie, "POST", "/memos", draft(worker.id, { replyBy: today }));
+    await db
+      .update(memos)
+      .set({ replyBy: addDays(today, -1) })
+      .where(eq(memos.id, made.json().id));
+    const res = await as(manager.cookie, "POST", `/memos/${made.json().id}/issue`);
+    expect(res.json().error.fields.replyBy).toContain("has passed");
+  });
+});

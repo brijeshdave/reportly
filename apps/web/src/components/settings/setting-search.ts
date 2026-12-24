@@ -93,6 +93,13 @@ const ELSEWHERE: Omit<SettingHit, "id">[] = [
     permission: PERMISSIONS.ISP_MANAGE,
   },
   {
+    label: "Memo templates",
+    where: "Memos › Templates",
+    words: "warning reminder letter ready made wording",
+    target: { to: "/memos", tab: "templates" },
+    permission: PERMISSIONS.MEMOS_TEMPLATES,
+  },
+  {
     label: "Memo types and reminders",
     where: "Memos › Setup",
     words: "warning discipline",

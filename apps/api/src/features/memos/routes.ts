@@ -6,14 +6,25 @@ import {
   type Permission,
   acknowledgeMemoSchema,
   closeMemoSchema,
+  issuedBatchSchema,
   memoDetailSchema,
   memoEvidenceQuerySchema,
   memoEvidenceSchema,
+  memoFiguresSchema,
+  memoNoteSchema,
+  memoPersonRecordSchema,
   memoPersonSchema,
   memoSchema,
   memoSettingsSchema,
+  memoSummaryQuerySchema,
+  memoSummarySchema,
+  memoTemplateSchema,
   replyMemoSchema,
+  saveMemoNotesSchema,
   saveMemoSchema,
+  saveMemoTemplateSchema,
+  saveMemosSchema,
+  updateMemoNoteSchema,
   withdrawMemoSchema,
 } from "@reportly/shared";
 import type { FastifyInstance, FastifyRequest } from "fastify";
@@ -21,7 +32,9 @@ import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 
 import { recordAudit } from "@/core/audit.js";
+import * as people from "@/features/memos/people-service.js";
 import * as memos from "@/features/memos/service.js";
+import * as templates from "@/features/memos/template-service.js";
 
 const tags = ["Memos"];
 const idParams = z.object({ id: z.guid() });
@@ -79,6 +92,254 @@ export async function memoRoutes(fastify: FastifyInstance): Promise<void> {
       },
     },
     async (request) => memos.recipients(request.ctx!, await memos.requireMemos(request.ctx!)),
+  );
+
+  app.get(
+    "/memos/people/figures",
+    {
+      preHandler: guard(PERMISSIONS.MEMOS_ISSUE),
+      schema: {
+        tags,
+        summary: "Notes, late work and recent memos of everybody you may write to",
+        description: "Those over the company's limit in the last 30 days come first.",
+        response: { 200: z.array(memoFiguresSchema) },
+      },
+    },
+    async (request) => people.people(request.ctx!, await memos.requireMemos(request.ctx!)),
+  );
+
+  app.get(
+    "/memos/people/:userId/record",
+    {
+      preHandler: guard(PERMISSIONS.MEMOS_ISSUE),
+      schema: {
+        tags,
+        summary: "One person's notes and memos, as far as you may read them",
+        params: z.object({ userId: z.string() }),
+        response: { 200: memoPersonRecordSchema },
+      },
+    },
+    async (request) => {
+      const companyId = await memos.requireMemos(request.ctx!);
+      return people.record(request.ctx!, companyId, request.params.userId);
+    },
+  );
+
+  app.get(
+    "/memos/summary",
+    {
+      preHandler: guard(PERMISSIONS.MEMOS_ISSUE),
+      schema: {
+        tags,
+        summary: "Notes and memos counted by person, by subject and by month",
+        querystring: memoSummaryQuerySchema,
+        response: { 200: memoSummarySchema },
+      },
+    },
+    async (request) => {
+      const companyId = await memos.requireMemos(request.ctx!);
+      return people.summary(request.ctx!, companyId, request.query.from, request.query.to);
+    },
+  );
+
+  app.get(
+    "/memos/notes",
+    {
+      preHandler: guard(PERMISSIONS.MEMOS_ISSUE),
+      schema: {
+        tags,
+        summary: "Notes you may read that no issued memo has used",
+        response: { 200: z.array(memoNoteSchema) },
+      },
+    },
+    async (request) => people.openNotes(request.ctx!, await memos.requireMemos(request.ctx!)),
+  );
+
+  app.post(
+    "/memos/notes",
+    {
+      preHandler: guard(PERMISSIONS.MEMOS_ISSUE),
+      schema: {
+        tags,
+        summary: "Note something about one or more people",
+        description: "They are not told, and cannot see it until a memo uses it.",
+        body: saveMemoNotesSchema,
+        response: { 201: z.object({ added: z.number().int() }) },
+      },
+    },
+    async (request, reply) => {
+      const companyId = await memos.requireMemos(request.ctx!);
+      const ids = await people.addNotes(request.ctx!, companyId, request.body);
+      for (const id of ids) await audit(request, "memo-note.create", id);
+      return reply.status(201).send({ added: ids.length });
+    },
+  );
+
+  app.put(
+    "/memos/notes/:id",
+    {
+      preHandler: guard(PERMISSIONS.MEMOS_ISSUE),
+      schema: {
+        tags,
+        summary: "Change your note, until a memo has used it",
+        params: idParams,
+        body: updateMemoNoteSchema,
+        response: { 200: memoNoteSchema },
+      },
+    },
+    async (request) => {
+      const companyId = await memos.requireMemos(request.ctx!);
+      const { id } = request.params;
+      const note = await people.updateNote(request.ctx!, companyId, id, request.body);
+      await audit(request, "memo-note.update", id);
+      return note;
+    },
+  );
+
+  app.delete(
+    "/memos/notes/:id",
+    {
+      preHandler: guard(PERMISSIONS.MEMOS_ISSUE),
+      schema: {
+        tags,
+        summary: "Delete your note, until a memo has used it",
+        params: idParams,
+        response: { 204: z.null() },
+      },
+    },
+    async (request, reply) => {
+      const companyId = await memos.requireMemos(request.ctx!);
+      await people.deleteNote(request.ctx!, companyId, request.params.id);
+      await audit(request, "memo-note.delete", request.params.id);
+      return reply.status(204).send(null);
+    },
+  );
+
+  app.get(
+    "/memos/templates",
+    {
+      preHandler: signedIn,
+      schema: {
+        tags,
+        summary: "The memo templates, ready-made and your company's own",
+        description: "Needs `memos:issue` or `memos:templates`; only the latter sees those off.",
+        response: { 200: z.array(memoTemplateSchema) },
+      },
+    },
+    async (request) =>
+      templates.readTemplates(request.ctx!, await memos.requireMemos(request.ctx!)),
+  );
+
+  app.post(
+    "/memos/templates",
+    {
+      preHandler: guard(PERMISSIONS.MEMOS_TEMPLATES),
+      schema: {
+        tags,
+        summary: "Add a template, or your company's version of a ready-made one",
+        body: saveMemoTemplateSchema,
+        response: { 201: memoTemplateSchema },
+      },
+    },
+    async (request, reply) => {
+      const companyId = await memos.requireMemos(request.ctx!);
+      const saved = await templates.createTemplate(companyId, request.body);
+      await audit(request, "memo-template.create", saved.id!);
+      return reply.status(201).send(saved);
+    },
+  );
+
+  app.put(
+    "/memos/templates/:id",
+    {
+      preHandler: guard(PERMISSIONS.MEMOS_TEMPLATES),
+      schema: {
+        tags,
+        summary: "Change a template. Memos already written keep their words",
+        params: idParams,
+        body: saveMemoTemplateSchema,
+        response: { 200: memoTemplateSchema },
+      },
+    },
+    async (request) => {
+      const companyId = await memos.requireMemos(request.ctx!);
+      const { id } = request.params;
+      const saved = await templates.updateTemplate(companyId, id, request.body);
+      await audit(request, "memo-template.update", id);
+      return saved;
+    },
+  );
+
+  app.delete(
+    "/memos/templates/:id",
+    {
+      preHandler: guard(PERMISSIONS.MEMOS_TEMPLATES),
+      schema: {
+        tags,
+        summary: "Delete a template. A ready-made one goes back to how it came",
+        params: idParams,
+        response: { 204: z.null() },
+      },
+    },
+    async (request, reply) => {
+      const companyId = await memos.requireMemos(request.ctx!);
+      await templates.deleteTemplate(companyId, request.params.id);
+      await audit(request, "memo-template.delete", request.params.id);
+      return reply.status(204).send(null);
+    },
+  );
+
+  app.post(
+    "/memos/batches",
+    {
+      preHandler: guard(PERMISSIONS.MEMOS_ISSUE),
+      schema: {
+        tags,
+        summary: "Write the same memo to several people, a separate draft for each",
+        body: saveMemosSchema,
+        response: { 201: z.object({ batchId: z.string(), memos: z.number().int() }) },
+      },
+    },
+    async (request, reply) => {
+      const companyId = await memos.requireMemos(request.ctx!);
+      const { batchId, ids } = await memos.createSeveral(request.ctx!, companyId, request.body);
+      for (const id of ids) await audit(request, "memo.create", id);
+      return reply.status(201).send({ batchId, memos: ids.length });
+    },
+  );
+
+  app.get(
+    "/memos/batches/:id",
+    {
+      preHandler: guard(PERMISSIONS.MEMOS_ISSUE),
+      schema: {
+        tags,
+        summary: "The memos you wrote together",
+        params: idParams,
+        response: { 200: z.array(memoDetailSchema) },
+      },
+    },
+    async (request) =>
+      memos.batch(request.ctx!, await memos.requireMemos(request.ctx!), request.params.id),
+  );
+
+  app.post(
+    "/memos/batches/:id/issue",
+    {
+      preHandler: guard(PERMISSIONS.MEMOS_ISSUE),
+      schema: {
+        tags,
+        summary: "Issue every draft of a batch, saying which could not be",
+        params: idParams,
+        response: { 200: issuedBatchSchema },
+      },
+    },
+    async (request) => {
+      const companyId = await memos.requireMemos(request.ctx!);
+      const { ids, ...result } = await memos.issueBatch(request.ctx!, companyId, request.params.id);
+      for (const id of ids) await audit(request, "memo.issue", id);
+      return result;
+    },
   );
 
   app.get(
@@ -253,7 +514,7 @@ export async function memoRoutes(fastify: FastifyInstance): Promise<void> {
       preHandler: signedIn,
       schema: {
         tags,
-        summary: "Close an acknowledged memo you issued",
+        summary: "Close a memo you issued, saying whether things improved",
         params: idParams,
         body: closeMemoSchema,
         response: { 200: memoDetailSchema },
@@ -262,7 +523,7 @@ export async function memoRoutes(fastify: FastifyInstance): Promise<void> {
     async (request) => {
       const companyId = await memos.requireMemos(request.ctx!);
       const { id } = request.params;
-      const memo = await memos.close(request.ctx!, companyId, id, request.body.note);
+      const memo = await memos.close(request.ctx!, companyId, id, request.body);
       await audit(request, "memo.close", id);
       return memo;
     },

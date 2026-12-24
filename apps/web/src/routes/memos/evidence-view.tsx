@@ -1,7 +1,14 @@
 // Author: Brijesh Dave <https://github.com/brijeshdave>
 // What the record says about somebody over a span, as a memo shows it.
-import { type MemoEvidence, formatDate } from "@reportly/shared";
+import { type MemoEvidence, type MemoEvidenceKind, formatDate } from "@reportly/shared";
 import type { ReactNode } from "react";
+
+export const EVIDENCE_LABELS: Record<MemoEvidenceKind, string> = {
+  tasks: "Overdue tasks",
+  late: "Tasks finished late",
+  routines: "Missed routines",
+  activity: "Activity",
+};
 
 const dayOr = (day: string | null) => (day ? formatDate(day) : "Never");
 
@@ -29,7 +36,7 @@ function Dated({ rows, none }: { rows: { title: string; day: string }[]; none: s
 }
 
 export function EvidenceView({ evidence }: { evidence: MemoEvidence }) {
-  const { tasks, routines, activity } = evidence;
+  const { tasks, late, routines, activity } = evidence;
   return (
     <div className="space-y-4">
       {tasks ? (
@@ -37,6 +44,17 @@ export function EvidenceView({ evidence }: { evidence: MemoEvidence }) {
           <Dated
             rows={tasks.map((t) => ({ title: t.title, day: t.dueOn }))}
             none="None fell due and stayed open."
+          />
+        </Block>
+      ) : null}
+      {late ? (
+        <Block title={`Tasks finished late (${late.length})`}>
+          <Dated
+            rows={late.map((t) => ({
+              title: `${t.title} (due ${formatDate(t.dueOn)})`,
+              day: t.doneOn,
+            }))}
+            none="None finished after the day they were due."
           />
         </Block>
       ) : null}

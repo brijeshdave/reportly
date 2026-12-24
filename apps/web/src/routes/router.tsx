@@ -131,8 +131,14 @@ const IspLinkPage = lazy(() =>
 const MemosPage = lazy(() =>
   import("@/routes/memos/memos-page.js").then((m) => ({ default: m.MemosPage })),
 );
+const MemoBatchPage = lazy(() =>
+  import("@/routes/memos/memo-batch-page.js").then((m) => ({ default: m.MemoBatchPage })),
+);
 const MemoPage = lazy(() =>
   import("@/routes/memos/memo-page.js").then((m) => ({ default: m.MemoPage })),
+);
+const MemoPersonPage = lazy(() =>
+  import("@/routes/memos/memo-person-page.js").then((m) => ({ default: m.MemoPersonPage })),
 );
 const SettingsPage = lazy(() =>
   import("@/routes/settings/settings-page.js").then((m) => ({ default: m.SettingsPage })),
@@ -1072,9 +1078,32 @@ const memosRoute = createRoute({
 const memoRoute = createRoute({
   getParentRoute: () => authedRoute,
   path: "/memos/$memoId",
+  validateSearch: (search: Record<string, unknown>): { to?: string; follows?: string } => ({
+    to: typeof search.to === "string" ? search.to : undefined,
+    follows: typeof search.follows === "string" ? search.follows : undefined,
+  }),
   component: function MemoRoute() {
     const { memoId } = memoRoute.useParams();
-    return <MemoPage key={memoId} memoId={memoId} />;
+    const { to, follows } = memoRoute.useSearch();
+    return <MemoPage key={`${memoId}.${follows}`} memoId={memoId} to={to} follows={follows} />;
+  },
+});
+const memoBatchRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: "/memos/batches/$batchId",
+  beforeLoad: requirePermission(PERMISSIONS.MEMOS_ISSUE),
+  component: function MemoBatchRoute() {
+    const { batchId } = memoBatchRoute.useParams();
+    return <MemoBatchPage key={batchId} batchId={batchId} />;
+  },
+});
+const memoPersonRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: "/memos/people/$userId",
+  beforeLoad: requirePermission(PERMISSIONS.MEMOS_ISSUE),
+  component: function MemoPersonRoute() {
+    const { userId } = memoPersonRoute.useParams();
+    return <MemoPersonPage key={userId} userId={userId} />;
   },
 });
 
@@ -1271,6 +1300,8 @@ const routeTree = rootRoute.addChildren([
     ispLinkRoute,
     memosRoute,
     memoRoute,
+    memoBatchRoute,
+    memoPersonRoute,
     ssoRoute,
     logsRoute,
     backupsRoute,

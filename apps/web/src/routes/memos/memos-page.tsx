@@ -1,5 +1,5 @@
 // Author: Brijesh Dave <https://github.com/brijeshdave>
-// Memos to you, memos you or your people gave, and the setup.
+// Memos to you, your people and their record, the memos given, templates and the setup.
 import { type Memo, PERMISSIONS, formatDate } from "@reportly/shared";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -13,13 +13,17 @@ import { Input, Spinner } from "@/components/ui/form.js";
 import { Card, EmptyState, PageHeader } from "@/components/ui/primitives.js";
 import { sessionQuery } from "@/lib/queries.js";
 import { LevelBadge, StatusBadge } from "@/routes/memos/memo-badges.js";
+import { MemoPeople } from "@/routes/memos/memo-people.js";
 import { MemoSetup } from "@/routes/memos/memo-setup.js";
+import { MemoSummary } from "@/routes/memos/memo-summary.js";
+import { MemoTemplates } from "@/routes/memos/memo-templates.js";
 import { fetchMemos } from "@/services/memos.js";
 
 export function MemosPage({ tab }: { tab: string }) {
   const navigate = useNavigate({ from: "/memos" });
   const { data: session } = useSuspenseQuery(sessionQuery);
   const mayIssue = usePermission(PERMISSIONS.MEMOS_ISSUE);
+  const mayTemplate = usePermission(PERMISSIONS.MEMOS_TEMPLATES);
   const mayManage = usePermission(PERMISSIONS.MEMOS_MANAGE);
   const memos = useQuery({ queryKey: ["memos", "list"], queryFn: fetchMemos });
   const all = memos.data ?? [];
@@ -29,7 +33,10 @@ export function MemosPage({ tab }: { tab: string }) {
   // A manager with no grant of their own still reads what their people issued.
   const tabs = [
     { id: "received", label: unread > 0 ? `To me (${unread} new)` : "To me" },
+    ...(mayIssue ? [{ id: "people", label: "People" }] : []),
     ...(mayIssue || given.length > 0 ? [{ id: "given", label: "Given" }] : []),
+    ...(mayIssue ? [{ id: "record", label: "Record" }] : []),
+    ...(mayTemplate ? [{ id: "templates", label: "Templates" }] : []),
     ...(mayManage ? [{ id: "setup", label: "Setup" }] : []),
   ];
   const active = tabs.some((t) => t.id === tab) ? tab : "received";
@@ -62,8 +69,17 @@ export function MemosPage({ tab }: { tab: string }) {
       <TabPanel id="received" active={active}>
         <MemoTable memos={received} who="from" loaded={memos.isSuccess} />
       </TabPanel>
+      <TabPanel id="people" active={active}>
+        <MemoPeople />
+      </TabPanel>
       <TabPanel id="given" active={active}>
         <MemoTable memos={given} who="to" loaded={memos.isSuccess} />
+      </TabPanel>
+      <TabPanel id="record" active={active}>
+        <MemoSummary />
+      </TabPanel>
+      <TabPanel id="templates" active={active}>
+        <MemoTemplates />
       </TabPanel>
       <TabPanel id="setup" active={active}>
         <MemoSetup />

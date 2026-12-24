@@ -9,11 +9,13 @@ import {
   desc,
   eq,
   getTableColumns,
+  gt,
   gte,
   inArray,
   isNotNull,
   isNull,
   lt,
+  lte,
   ne,
   notInArray,
   or,
@@ -25,6 +27,7 @@ import {
   companies,
   designations,
   journalEntries,
+  memoNotes,
   memos,
   taskAssignees,
   tasks,
@@ -32,6 +35,7 @@ import {
   users,
 } from "@/core/db/schema.js";
 
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 export type MemoRow = typeof memos.$inferSelect;
 /** More than anybody reads. The newest are the ones kept. */
 const LIST_LIMIT = 500;
@@ -41,6 +45,7 @@ export function listMemos(
   companyId: string,
   readerId: string,
   issuers: string[] | null,
+  recipientId?: string,
 ): Promise<MemoRow[]> {
   const theirs = and(
     ne(memos.status, "draft"),
@@ -54,7 +59,13 @@ export function listMemos(
   return db
     .select()
     .from(memos)
-    .where(and(eq(memos.companyId, companyId), or(eq(memos.issuerId, readerId), theirs)))
+    .where(
+      and(
+        eq(memos.companyId, companyId),
+        recipientId ? eq(memos.recipientId, recipientId) : undefined,
+        or(eq(memos.issuerId, readerId), theirs),
+      ),
+    )
     .orderBy(desc(sql`coalesce(${memos.issuedAt}, ${memos.createdAt})`))
     .limit(LIST_LIMIT);
 }
@@ -66,6 +77,14 @@ export async function getMemo(companyId: string, id: string) {
     .innerJoin(companies, eq(companies.id, memos.companyId))
     .where(and(eq(memos.companyId, companyId), eq(memos.id, id)));
   return row ?? null;
+}
+
+export async function companyName(id: string): Promise<string> {
+  const [row] = await db
+    .select({ name: companies.name })
+    .from(companies)
+    .where(eq(companies.id, id));
+  return row?.name ?? "";
 }
 
 const person = { id: users.id, name: users.name, designation: designations.name };
@@ -104,32 +123,80 @@ interface Names {
   issuerDesignation: string | null;
 }
 
-const draftOf = ({ evidence, ...input }: MemoInput, names: Names) => ({
+const draftOf = ({ evidence, noteIds: _noteIds, ...input }: MemoInput, names: Names) => ({
   ...input,
   ...names,
   evidenceWanted: evidence,
 });
 
-export async function insertDraft(
+export async function freeNotes(memoId: string): Promise<void> {
+  await db.update(memoNotes).set({ memoId: null }).where(eq(memoNotes.memoId, memoId));
+}
+
+export interface NewDraft {
+  input: MemoInput;
+  names: Names;
+}
+
+/** Rest a draft on exactly these notes about its person, letting go of any others. */
+async function linkNotes(tx: Tx, memoId: string, input: MemoInput): Promise<void> {
+  await tx.update(memoNotes).set({ memoId: null }).where(eq(memoNotes.memoId, memoId));
+  if (input.noteIds.length === 0) return;
+  await tx
+    .update(memoNotes)
+    .set({ memoId })
+    .where(
+      and(
+        inArray(memoNotes.id, input.noteIds),
+        eq(memoNotes.personId, input.recipientId),
+        isNull(memoNotes.memoId),
+      ),
+    );
+}
+
+/** All of them or none, so a slip half way does not leave some people written to twice. */
+export async function insertDrafts(
   companyId: string,
   issuerId: string,
-  input: MemoInput,
-  names: Names,
-): Promise<string> {
-  const [row] = await db
-    .insert(memos)
-    .values({ companyId, issuerId, ...draftOf(input, names) })
-    .returning({ id: memos.id });
-  return row!.id;
+  drafts: NewDraft[],
+  batchId: string | null,
+): Promise<string[]> {
+  return db.transaction(async (tx) => {
+    const ids: string[] = [];
+    for (const { input, names } of drafts) {
+      const [row] = await tx
+        .insert(memos)
+        .values({ companyId, issuerId, batchId, ...draftOf(input, names) })
+        .returning({ id: memos.id });
+      await linkNotes(tx, row!.id, input);
+      ids.push(row!.id);
+    }
+    return ids;
+  });
 }
 
 export async function updateDraft(id: string, input: MemoInput, names: Names): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const rows = await tx
+      .update(memos)
+      .set({ ...draftOf(input, names), updatedAt: new Date() })
+      .where(and(eq(memos.id, id), eq(memos.status, "draft")))
+      .returning({ id: memos.id });
+    if (rows.length > 0) await linkNotes(tx, id, input);
+    return rows.length > 0;
+  });
+}
+
+/** The caller's own memos written together, by name. */
+export async function batchIds(companyId: string, issuerId: string, batchId: string) {
   const rows = await db
-    .update(memos)
-    .set({ ...draftOf(input, names), updatedAt: new Date() })
-    .where(and(eq(memos.id, id), eq(memos.status, "draft")))
-    .returning({ id: memos.id });
-  return rows.length > 0;
+    .select({ id: memos.id, status: memos.status, name: memos.recipientName })
+    .from(memos)
+    .where(
+      and(eq(memos.companyId, companyId), eq(memos.issuerId, issuerId), eq(memos.batchId, batchId)),
+    )
+    .orderBy(asc(memos.recipientName));
+  return rows;
 }
 
 /** Only ever a draft: nobody but its writer has seen it. */
@@ -145,7 +212,7 @@ export async function discardDraft(id: string): Promise<boolean> {
 export async function issueDraft(
   companyId: string,
   id: string,
-  set: Names & { evidence: MemoRow["evidence"]; issuedAt: Date },
+  set: Names & { evidence: MemoRow["evidence"]; notes: MemoRow["notes"]; issuedAt: Date },
 ): Promise<number | null> {
   return db.transaction(async (tx) => {
     // Held to the end, so two issued together cannot take the same number.
@@ -188,12 +255,71 @@ export async function saveReply(id: string, reply: string): Promise<boolean> {
   return rows.length > 0;
 }
 
+const OPEN: MemoStatus[] = ["issued", "acknowledged"];
+
+/** Companies with a memo somebody may still have to be told about. */
 export async function companiesWaiting(): Promise<string[]> {
   const rows = await db
     .selectDistinct({ companyId: memos.companyId })
     .from(memos)
-    .where(and(eq(memos.status, "issued"), isNull(memos.remindedAt)));
+    .where(inArray(memos.status, OPEN));
   return rows.map((r) => r.companyId);
+}
+
+const told = {
+  id: memos.id,
+  number: memos.number,
+  recipientId: memos.recipientId,
+  recipientName: memos.recipientName,
+  issuerId: memos.issuerId,
+};
+
+/** Replies due by today that have not come. Marked, so each person is told once. */
+export function takeRepliesDue(companyId: string, today: string) {
+  return db
+    .update(memos)
+    .set({ replyRemindedAt: new Date() })
+    .where(
+      and(
+        eq(memos.companyId, companyId),
+        inArray(memos.status, OPEN),
+        isNull(memos.reply),
+        isNull(memos.replyRemindedAt),
+        eq(memos.replyBy, today),
+      ),
+    )
+    .returning(told);
+}
+
+export function takeRepliesMissed(companyId: string, today: string) {
+  return db
+    .update(memos)
+    .set({ noReplyToldAt: new Date() })
+    .where(
+      and(
+        eq(memos.companyId, companyId),
+        inArray(memos.status, OPEN),
+        isNull(memos.reply),
+        isNull(memos.noReplyToldAt),
+        lt(memos.replyBy, today),
+      ),
+    )
+    .returning(told);
+}
+
+export function takeFollowUps(companyId: string, today: string) {
+  return db
+    .update(memos)
+    .set({ followUpToldAt: new Date() })
+    .where(
+      and(
+        eq(memos.companyId, companyId),
+        inArray(memos.status, OPEN),
+        isNull(memos.followUpToldAt),
+        lte(memos.followUpOn, today),
+      ),
+    )
+    .returning(told);
 }
 
 /** Mark the unread as reminded and hand them back, so each is only told once. */
@@ -231,6 +357,26 @@ export function overdueTasks(companyId: string, userId: string, from: Date, befo
       ),
     )
     .orderBy(asc(tasks.dueAt))
+    .limit(50);
+}
+
+/** Their tasks finished in the span, after the day they were due. */
+export function lateTasks(companyId: string, userId: string, from: Date, before: Date) {
+  return db
+    .select({ title: tasks.title, dueAt: tasks.dueAt, completedAt: tasks.completedAt })
+    .from(tasks)
+    .innerJoin(taskAssignees, eq(taskAssignees.taskId, tasks.id))
+    .where(
+      and(
+        eq(tasks.companyId, companyId),
+        eq(taskAssignees.userId, userId),
+        eq(tasks.state, "done"),
+        gt(tasks.completedAt, tasks.dueAt),
+        gte(tasks.completedAt, from),
+        lt(tasks.completedAt, before),
+      ),
+    )
+    .orderBy(asc(tasks.completedAt))
     .limit(50);
 }
 

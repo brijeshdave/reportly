@@ -3,7 +3,7 @@
 // path resolver — needs no cross-file imports). Grouped by domain: auth, org,
 // access, settings, audit. System rows (isSystem) are immutable/non-deletable but
 // clonable; that rule lives in the service layer (Step 5), not the DB.
-import type { MemoEvidence, MemoInput } from "@reportly/shared";
+import type { MemoEvidence, MemoInput, MemoDetail, MemoTemplateInput } from "@reportly/shared";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -2447,12 +2447,75 @@ export const memos = pgTable(
     withdrawnAt: timestamp("withdrawn_at", { withTimezone: true }),
     withdrawnReason: text("withdrawn_reason"),
     remindedAt: timestamp("reminded_at", { withTimezone: true }),
+    /** Written together, so they can be read through and issued together. */
+    batchId: uuid("batch_id"),
+    replyBy: date("reply_by"),
+    replyRemindedAt: timestamp("reply_reminded_at", { withTimezone: true }),
+    noReplyToldAt: timestamp("no_reply_told_at", { withTimezone: true }),
+    followUpOn: date("follow_up_on"),
+    followUpToldAt: timestamp("follow_up_told_at", { withTimezone: true }),
+    /** 'improved' | 'not_improved', once somebody has looked. */
+    outcome: text("outcome"),
+    followsId: uuid("follows_id").references((): AnyPgColumn => memos.id, { onDelete: "set null" }),
+    /** The notes it rested on, as they stood on issue. */
+    notes: jsonb("notes").$type<MemoDetail["notes"]>(),
     ...timestamps,
   },
   (t) => [
+    index("memos_batch_idx").on(t.batchId),
     unique("memos_number_unique").on(t.companyId, t.number),
     index("memos_recipient_idx").on(t.companyId, t.recipientId),
     index("memos_issuer_idx").on(t.companyId, t.issuerId),
+  ],
+);
+
+/** What a manager jotted down about somebody. Never shown to them until a memo uses it. */
+export const memoNotes = pgTable(
+  "memo_notes",
+  {
+    id: idPk(),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    personId: text("person_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    authorId: text("author_id").references(() => users.id, { onDelete: "set null" }),
+    authorName: text("author_name").notNull(),
+    type: text("type").notNull(),
+    day: date("day").notNull(),
+    text: text("text").notNull(),
+    memoId: uuid("memo_id").references(() => memos.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    index("memo_notes_person_idx").on(t.companyId, t.personId),
+    index("memo_notes_memo_idx").on(t.memoId),
+  ],
+);
+
+/** A company's own memo templates, and its versions of the ready-made ones. */
+export const memoTemplates = pgTable(
+  "memo_templates",
+  {
+    id: idPk(),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    /** The ready-made one it replaces. */
+    readyId: text("ready_id"),
+    name: text("name").notNull(),
+    type: text("type").notNull(),
+    level: text("level").notNull(),
+    subject: text("subject").notNull(),
+    body: text("body").notNull(),
+    evidenceKinds: jsonb("evidence_kinds").$type<MemoTemplateInput["evidenceKinds"]>().notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+    ...timestamps,
+  },
+  (t) => [
+    unique("memo_templates_name_unique").on(t.companyId, t.name),
+    unique("memo_templates_ready_unique").on(t.companyId, t.readyId),
   ],
 );
 

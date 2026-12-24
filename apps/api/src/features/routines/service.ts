@@ -370,6 +370,24 @@ export async function myOccurrences(
   return buildOccurrences(await repo.assignedTo(companyId, userId), from, to);
 }
 
+/** How many occurrences nobody did, per person assigned to them, on days now past. */
+export async function missedByPerson(
+  companyId: string,
+  from: string,
+  before: string,
+): Promise<Map<string, number>> {
+  const rows = await repo.allRoutines(companyId);
+  const missed = new Map<string, number>();
+  for (const o of await buildOccurrences(rows, from, before)) {
+    if (o.state === "missed") missed.set(o.routineId, (missed.get(o.routineId) ?? 0) + 1);
+  }
+  const people = new Map<string, number>();
+  for (const { routineId, userId } of await repo.assigneesFor([...missed.keys()])) {
+    people.set(userId, (people.get(userId) ?? 0) + missed.get(routineId)!);
+  }
+  return people;
+}
+
 /** One routine's occurrences with every assignee's completion — the compliance view. */
 export async function routineOccurrences(
   ctx: AuthContext,

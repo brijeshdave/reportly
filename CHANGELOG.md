@@ -39,6 +39,13 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   line, with overdue tasks, missed routines and activity attached as they stood that day.
   The person acknowledges and replies; the words are fixed once issued; notifications
   never say what it is about. Off until a superadmin switches it on.
+- **Memos to several people**, each a separate memo with its own record and reply, read through
+  and issued together. Nobody is told who else got one.
+- **Memo templates**: seven ready-made, and your own with the new `memos:templates`.
+- **Notes for memos**: write down what happened, kept from the person until a memo uses it.
+  **People** shows who may need a word, and **Record** counts it by person, subject and month.
+- **Memos have a reply day and a day to look again**, with a reminder for each, and close with
+  whether things improved.
 - **Management pack data.** Export a month's figures as JSON, Markdown, Excel or CSV, for
   an AI or another tool: choose which figures, with names replaced unless you say
   otherwise. Off until a superadmin switches it on. The pack and its slides also gain

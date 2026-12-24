@@ -927,6 +927,7 @@ export const AREA_ROLES: { name: string; permissions: Permission[] }[] = [
       PERMISSIONS.MEMOS_ISSUE_ANY,
       PERMISSIONS.MEMOS_READ_ALL,
       PERMISSIONS.MEMOS_MANAGE,
+      PERMISSIONS.MEMOS_TEMPLATES,
     ],
   },
   {

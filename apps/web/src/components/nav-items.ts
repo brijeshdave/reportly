@@ -103,6 +103,7 @@ export const NAV_GROUPS: NavGroup[] = [
           PERMISSIONS.JOURNAL_READ,
           PERMISSIONS.MEMOS_ISSUE,
           PERMISSIONS.MEMOS_READ_ALL,
+          PERMISSIONS.MEMOS_TEMPLATES,
         ],
       },
       { label: "Downtime", to: "/downtime", icon: Clock, permission: PERMISSIONS.DOWNTIME_READ },

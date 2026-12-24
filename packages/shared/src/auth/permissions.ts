@@ -396,6 +396,8 @@ export const PERMISSIONS = {
   MEMOS_ISSUE_ANY: "memos:issue-any",
   MEMOS_READ_ALL: "memos:read-all",
   MEMOS_MANAGE: "memos:manage",
+  /** Write the templates everybody who issues memos may pick from. */
+  MEMOS_TEMPLATES: "memos:templates",
 
   DOWNTIME_READ: "downtime:read",
   DOWNTIME_WRITE: "downtime:write",
