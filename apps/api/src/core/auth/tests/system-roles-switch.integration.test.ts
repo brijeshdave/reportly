@@ -11,6 +11,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { SYSTEM_ROLES_SETTING } from "@reportly/shared";
 
 import { buildAuthContext } from "@/core/auth/context.js";
+import { STARTER_GROUPS } from "@/core/db/seed/index.js";
 import { db } from "@/core/db/index.js";
 import { appPool, logPool } from "@/core/db/pool.js";
 import { groupRoles, groupUsers, groups, roles, userCompanies, users } from "@/core/db/schema.js";
@@ -100,6 +101,7 @@ describe("the system-roles switch", () => {
     await personWithSystemRole();
     const impact = await systemRoleImpact();
     expect(impact.users).toBe(1);
-    expect(impact.groups).toBe(1);
+    // Empty groups count too: anybody added to one afterwards would find an empty app.
+    expect(impact.groups).toBe(STARTER_GROUPS.length + 1);
   });
 });
