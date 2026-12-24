@@ -26,6 +26,8 @@ import {
 test.use({ storageState: { cookies: [], origins: [] } });
 
 test("a colleague swap is requested and approved", async ({ page }) => {
+  // Three people and four sign-ins: about thirty seconds of work, which is the default limit.
+  test.setTimeout(60_000);
   const tag = unique("sw").replace(/-/g, "").slice(0, 6);
   const managerName = `Priya ${tag}`;
   const askerName = `Dev ${tag}`;
