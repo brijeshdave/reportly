@@ -45,6 +45,7 @@ import { assetOptions } from "@/lib/asset-paths.js";
 import { personHint } from "@/lib/person-hint.js";
 import { sessionQuery } from "@/lib/queries.js";
 import { usePermission } from "@/components/can.js";
+import { DeviceFilter } from "@/components/device-filter.js";
 import { MultiSelect } from "@/components/multi-select.js";
 import { type SelectOption } from "@/components/searchable-select.js";
 import { ErrorAlert } from "@/components/ui/error-alert.js";
@@ -59,7 +60,6 @@ import {
   createReportView,
   exportReportHtml,
   exportReportXlsx,
-  fetchDevicesForPicker,
   fetchGroupsForPicker,
   fetchReportView,
   runReport,
@@ -366,7 +366,6 @@ function ControlsPanel({
   const locations = useQuery({ queryKey: ["locations"], queryFn: fetchLocations });
   const people = useQuery({ queryKey: ["org", "people"], queryFn: fetchOrgPeople });
   const assets = useQuery({ queryKey: ["assets"], queryFn: fetchAssets });
-  const devices = useQuery({ queryKey: ["devices", "picker"], queryFn: fetchDevicesForPicker });
   // The active end users, unnarrowed: this picker is a filter, so it must be able to
   // reach somebody whose department is not part of the question being asked.
   const endUserPeople = useQuery({
@@ -397,10 +396,6 @@ function ControlsPanel({
     value: a.id,
     label: a.name,
     hint: a.path,
-  }));
-  const deviceOpts: SelectOption[] = (devices.data ?? []).map((d) => ({
-    value: d.id,
-    label: d.identifier ? `${d.name} (${d.identifier})` : d.name,
   }));
   const endUserOpts: SelectOption[] = (endUserPeople.data ?? []).map((p) => ({
     value: p.id,
@@ -744,11 +739,9 @@ function ControlsPanel({
               />
             </FilterField>
             <FilterField label="Device">
-              <MultiSelect
+              <DeviceFilter
                 values={filterValues("deviceId")}
                 onChange={(v) => setFilter("deviceId", v)}
-                options={deviceOpts}
-                placeholder="Any device"
               />
             </FilterField>
             <label className="flex items-center gap-2 text-sm">

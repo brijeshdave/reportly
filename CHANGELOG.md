@@ -18,6 +18,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   can run daily. Names that differ are matched on their own tab, types can be created
   from categories, and devices Snipe-IT lacks can be removed. Off until a superadmin switches it on.
 
+- **Device pickers say which device.** The journal and the report filter show type,
+  asset ID, serial, site and department under each name, and all of them can be
+  searched. The report filter reaches the whole register, not its first hundred.
+
 ### Security
 
 - **An administrator could change another company's settings.** The company-settings

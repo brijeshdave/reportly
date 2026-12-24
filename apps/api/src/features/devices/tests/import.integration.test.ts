@@ -207,6 +207,35 @@ describe("device import", () => {
  * most natural question to ask a list of devices and the one filter it lacked.
  */
 describe("the device type filter", () => {
+  it("finds a device by its type, asset ID or serial, in any order", async () => {
+    const admin = await superadmin();
+    const departmentId = await engineeringId(admin);
+    const type = (
+      await inject("POST", "/device-types", admin, { departmentId, name: "Label printers" })
+    ).json();
+    await inject("POST", "/devices", admin, {
+      name: "PKG-L7",
+      typeId: type.id,
+      departmentId,
+      assetTag: "RZ_0091",
+      identifier: "SER-77",
+    });
+    const find = async (value: string) => {
+      const q = encodeURIComponent(JSON.stringify([{ field: "search", op: "contains", value }]));
+      const res = await inject("GET", `/devices?filters=${q}`, admin);
+      expect(res.statusCode, res.body).toBe(200);
+      const body = res.json();
+      expect(body.total).toBe(body.data.length);
+      return body.data.map((d: { name: string }) => d.name);
+    };
+    expect(await find("l7 label")).toEqual(["PKG-L7"]);
+    expect(await find("rz_0091")).toEqual(["PKG-L7"]);
+    expect(await find("ser-77")).toEqual(["PKG-L7"]);
+    expect(await find("label nothing")).toEqual([]);
+    // An underscore is a character somebody typed, not "any one character".
+    expect(await find("PKG_L7")).toEqual([]);
+  });
+
   it("lists only the machines of the chosen type", async () => {
     const admin = await superadmin();
     const departmentId = await engineeringId(admin);

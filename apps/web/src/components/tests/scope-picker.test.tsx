@@ -32,6 +32,7 @@ vi.mock("@/services/end-users.js", async (importOriginal) => ({
 }));
 
 const fetchAssets = vi.mocked(assetsService.fetchAssets);
+const fetchDevices = vi.mocked(assetsService.fetchDevices);
 const fetchDepartments = vi.mocked(departmentsService.fetchDepartments);
 const fetchPickableEndUsers = vi.mocked(endUsersService.fetchPickableEndUsers);
 
@@ -165,5 +166,38 @@ describe("ScopePicker end users", () => {
 
     await pick(user, "Anita Sharma");
     expect(picker.current()).toEqual([{ kind: "department", id: STORES, label: "Stores" }]);
+  });
+});
+
+describe("searching for a device", () => {
+  it("shows what tells it apart, and searches more than the name", async () => {
+    const user = userEvent.setup();
+    fetchDevices.mockResolvedValue({
+      data: [
+        {
+          id: "d1",
+          name: "PRI-KOS-IT",
+          identifier: "PCHA008488",
+          assetTag: "RZ001298",
+          typeName: "Printers",
+          locationName: "Kosamba",
+          departmentName: "IT",
+          assetName: null,
+        },
+      ],
+      total: 14,
+    } as unknown as Awaited<ReturnType<typeof assetsService.fetchDevices>>);
+    renderPicker();
+    await user.type(screen.getByLabelText(/Devices/), "printer kos");
+
+    expect(
+      await screen.findByText("Printers · RZ001298 · PCHA008488 · Kosamba · IT"),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Showing 1 of 14/)).toBeInTheDocument();
+    expect(fetchDevices.mock.lastCall?.[0].filters).toContainEqual({
+      field: "search",
+      op: "contains",
+      value: "printer kos",
+    });
   });
 });

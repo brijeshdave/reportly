@@ -27,6 +27,7 @@ export function MultiSelect({
   placeholder = "Any",
   disabled,
   ariaLabel,
+  onQueryChange,
   "aria-describedby": describedBy,
 }: {
   /** Put `Field`'s id here, or its `<label for>` points at nothing. */
@@ -37,12 +38,18 @@ export function MultiSelect({
   placeholder?: string;
   disabled?: boolean;
   ariaLabel?: string;
+  /** Take over the searching: the caller supplies `options` to match what is typed. */
+  onQueryChange?: (query: string) => void;
   "aria-describedby"?: string;
 }) {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const search = (next: string) => {
+    setQuery(next);
+    onQueryChange?.(next);
+  };
   // The row the arrows are on. Unlike the single-select there is no "clear" row to
   // start above, so -1 simply means "nothing aimed at yet".
   const [active, setActive] = useState(-1);
@@ -58,12 +65,13 @@ export function MultiSelect({
   }, [values, options]);
 
   const filtered = useMemo(() => {
+    if (onQueryChange) return options;
     const q = query.trim().toLowerCase();
     if (!q) return options;
     return options.filter(
       (option) => option.label.toLowerCase().includes(q) || option.hint?.toLowerCase().includes(q),
     );
-  }, [options, query]);
+  }, [options, query, onQueryChange]);
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -94,7 +102,7 @@ export function MultiSelect({
 
   const close = () => {
     setOpen(false);
-    setQuery("");
+    search("");
   };
 
   const toggle = (value: string) => {
@@ -128,7 +136,7 @@ export function MultiSelect({
     if (event.key === "Escape") {
       event.preventDefault();
       setOpen(false);
-      setQuery("");
+      search("");
       setActive(-1);
       buttonRef.current?.focus();
     }
@@ -190,7 +198,7 @@ export function MultiSelect({
                     autoFocus
                     value={query}
                     onChange={(event) => {
-                      setQuery(event.target.value);
+                      search(event.target.value);
                       setActive(-1);
                     }}
                     onKeyDown={onKeyDown}

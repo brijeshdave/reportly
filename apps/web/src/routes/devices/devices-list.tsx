@@ -231,7 +231,7 @@ export function DevicesListPage() {
         columns={columns}
         filterDefs={filterDefs}
         // The one thing people type constantly, without opening the panel first.
-        quickSearch={{ field: "name", placeholder: "Search devices" }}
+        quickSearch={{ field: "search", placeholder: "Search devices" }}
         // Site and Department are off by default rather than absent: eight columns
         // crowd the table, and the Columns menu is where somebody who wants them
         // goes. Everything the device carries is now offered there.

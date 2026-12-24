@@ -24,6 +24,13 @@ import {
 export interface ListConfig {
   /** Field name -> column, whitelisting what can be sorted/filtered. */
   columns: Record<string, AnyColumn>;
+  /**
+   * Fields that are several columns' text joined together, for a search box.
+   *
+   * Every word typed has to appear somewhere in it, in any order, so "printer kosamba"
+   * finds the printers at Kosamba. Filter only, and always as "contains".
+   */
+  search?: Record<string, SQL>;
   /** Column to sort by when the query omits sortBy. */
   defaultSort: AnyColumn;
   /**
@@ -103,6 +110,14 @@ function condition(column: AnyColumn, filter: Filter): SQL | undefined {
   }
 }
 
+/** Each word somewhere in `text`. A typed % or _ is that character, not a wildcard. */
+function everyWord(text: SQL, value: unknown): SQL | undefined {
+  const words = String(value ?? "")
+    .split(/\s+/)
+    .filter(Boolean);
+  return and(...words.map((word) => ilike(text, `%${word.replace(/[\\%_]/g, "\\$&")}%`)));
+}
+
 export interface ListParts {
   where: SQL | undefined;
   orderBy: SQL;
@@ -113,6 +128,8 @@ export interface ListParts {
 export function buildListParts(config: ListConfig, query: ResolvedListQuery): ListParts {
   const conditions = query.filters
     .map((f) => {
+      const text = config.search?.[f.field];
+      if (text) return everyWord(text, f.value);
       const column = config.columns[f.field];
       return column ? condition(column, f) : undefined;
     })

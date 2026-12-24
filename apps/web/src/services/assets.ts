@@ -48,6 +48,28 @@ export const fetchReportsUnderAsset = (
 /* Devices — searchable, never fetched whole. */
 export const fetchDevices = (state: ListState): Promise<PaginatedResult<Device>> =>
   fetchList<Device>("/devices", state);
+/** Devices whose name, type, ids, site or department hold every word typed. */
+export const searchDevices = async (term: string): Promise<Device[]> =>
+  (
+    await fetchDevices({
+      page: 1,
+      pageSize: 50,
+      sortBy: "name",
+      sortDir: "asc",
+      filters: term.trim() ? [{ field: "search", op: "contains", value: term.trim() }] : [],
+    })
+  ).data;
+/** The named devices, for showing what a filter already holds. */
+export const fetchDevicesByIds = async (ids: string[]): Promise<Device[]> =>
+  (
+    await fetchDevices({
+      page: 1,
+      pageSize: 100,
+      sortBy: "name",
+      sortDir: "asc",
+      filters: [{ field: "id", op: "in", value: ids }],
+    })
+  ).data;
 export const createDevice = (input: CreateDevice) => http.post<Device>("/devices", input);
 export const updateDevice = (id: string, input: UpdateDevice) =>
   http.patch<Device>(`/devices/${id}`, input);

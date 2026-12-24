@@ -21,6 +21,8 @@ import type { SelectOption } from "@/components/searchable-select.js";
 import { Input, Spinner } from "@/components/ui/form.js";
 import { Badge } from "@/components/ui/primitives.js";
 import { AssetCascadePicker } from "@/components/asset-cascade-picker.js";
+import { useDebounced } from "@/hooks/use-debounced.js";
+import { deviceHint } from "@/lib/device-hint.js";
 import { departmentOptions } from "@/lib/department-options.js";
 import { assetOptions as buildAssetOptions, assetsAtSite } from "@/lib/asset-paths.js";
 import { fetchAssets, fetchDevices } from "@/services/assets.js";
@@ -298,13 +300,14 @@ function DeviceSearch({
   assetLabel: string | null;
 }) {
   const [term, setTerm] = useState("");
-  const searching = term.trim().length >= 2;
+  const typed = useDebounced(term.trim(), 250);
+  const searching = typed.length >= 2;
   // Listing an asset's devices needs no search term; searching the whole register
   // does, or the first keystroke would ask for every device in the company.
   const enabled = !disabled && (searching || Boolean(assetId));
 
   const results = useQuery({
-    queryKey: ["devices", "search", term, assetId],
+    queryKey: ["devices", "search", typed, assetId],
     queryFn: () =>
       fetchDevices({
         page: 1,
@@ -313,7 +316,7 @@ function DeviceSearch({
         sortDir: "asc",
         filters: [
           ...(assetId ? [{ field: "assetId", op: "eq" as const, value: assetId }] : []),
-          ...(searching ? [{ field: "name", op: "contains" as const, value: term.trim() }] : []),
+          ...(searching ? [{ field: "search", op: "contains" as const, value: typed }] : []),
           { field: "status", op: "eq" as const, value: "active" },
         ],
       }),
@@ -335,7 +338,11 @@ function DeviceSearch({
         <Input
           value={term}
           onChange={(event) => setTerm(event.target.value)}
-          placeholder={assetLabel ? `Narrow the list at ${assetLabel}…` : "Search by name or tag…"}
+          placeholder={
+            assetLabel
+              ? `Narrow the list at ${assetLabel}…`
+              : "Search by name, type, asset ID, serial or site…"
+          }
           className="pl-9"
           disabled={disabled}
         />
@@ -371,12 +378,12 @@ function DeviceSearch({
                       })
                     }
                   >
-                    <span>{device.name}</span>
-                    {device.identifier ? (
-                      <span className="font-mono text-xs text-muted-foreground">
-                        {device.identifier}
+                    <span className="min-w-0">
+                      <span className="block">{device.name}</span>
+                      <span className="block text-xs text-muted-foreground">
+                        {deviceHint(device)}
                       </span>
-                    ) : null}
+                    </span>
                     {device.assetName ? (
                       <Badge tone="neutral" className="ml-auto">
                         {device.assetName}
@@ -390,6 +397,12 @@ function DeviceSearch({
               ))}
             </ul>
           )}
+          {results.data && results.data.total > results.data.data.length ? (
+            <p className="border-t border-border p-2 text-xs text-muted-foreground">
+              Showing {results.data.data.length} of {results.data.total}. Type more to narrow them,
+              such as the type or the site.
+            </p>
+          ) : null}
         </div>
       ) : null}
     </label>

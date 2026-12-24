@@ -67,7 +67,17 @@ function selectDevices() {
 }
 
 const listConfig: ListConfig = {
+  search: {
+    // Everything a picker shows beside a device's name, so what is seen can be typed.
+    // Looked up rather than joined: the count reads the devices table alone.
+    search: sql`concat_ws(' ', ${devices.name}, ${devices.assetTag}, ${devices.identifier},
+      (SELECT t.name FROM device_types t WHERE t.id = ${devices.typeId}),
+      (SELECT l.name FROM locations l WHERE l.id = ${devices.locationId}),
+      (SELECT d.name FROM departments d WHERE d.id = ${devices.departmentId}))`,
+  },
   columns: {
+    // So a picker can name the devices already chosen, wherever they are in the list.
+    id: devices.id,
     name: devices.name,
     identifier: devices.identifier,
     assetTag: devices.assetTag,

@@ -50,14 +50,6 @@ export const fetchGroupsForPicker = () =>
     })
     .then((r) => r.data);
 
-/** A flat list of devices for the report's device filter. */
-export const fetchDevicesForPicker = () =>
-  http
-    .get<{ data: { id: string; name: string; identifier: string | null }[] }>("/devices", {
-      query: { pageSize: PICKER_PAGE_SIZE },
-    })
-    .then((r) => r.data);
-
 /** The top people for the leaderboard page, for a financial year (or a month in it). */
 export const fetchLeaderboard = (params: {
   departmentId?: string;
