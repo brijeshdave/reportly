@@ -221,6 +221,17 @@ describe("device sync", () => {
     expect((await byTag("T-1"))?.typeId).toBe(old!.id);
   });
 
+  it("refuses a preview made before the setup last changed", async () => {
+    assets = [hardware(1, "T-1", "A")];
+    const stale = await preview();
+    await inject("PUT", "/device-sync", settings());
+    const refused = await apply(stale.id);
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json().error.message).toContain("Preview again");
+    expect(await byTag("T-1")).toBeUndefined();
+    expect((await apply((await preview()).id)).statusCode).toBe(200);
+  });
+
   it("leaves a device alone if somebody edited it after the preview", async () => {
     const id = (await inject("POST", "/devices", { name: "Old", assetTag: "T-1" })).json().id;
     assets = [hardware(1, "T-1", "From Snipe"), hardware(2, "T-2", "Fine")];

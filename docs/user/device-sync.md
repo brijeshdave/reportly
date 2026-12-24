@@ -30,7 +30,8 @@ printers already took.
 
 The **Matching** tab lists every site, department and type name the last preview met,
 and what each one means here. Where the names differ, such as "RS-Kosamba" and
-"Kosamba", choose the right one and press **Save matches**. It is remembered.
+"Kosamba", choose the right one and press **Save matches**. It is remembered. A preview
+made before the change can no longer be applied, so preview again.
 
 ## Starting again from Snipe-IT
 

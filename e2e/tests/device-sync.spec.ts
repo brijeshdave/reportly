@@ -53,7 +53,13 @@ test("a device comes in from Snipe-IT, and goes again when the sync is undone", 
   const companyName = (await company.locator("option").nth(1).textContent())!.trim();
 
   await page.goto("/settings/features");
-  await page.getByRole("button", { name: `Switch Snipe-IT sync on for ${companyName}` }).click();
+  // Already on when the settings cache outlives a rebuilt database, as in two runs close
+  // together. What matters here is that it is on, not who switched it.
+  const toggle = page.getByRole("button", {
+    name: new RegExp(`Switch Snipe-IT sync (on|off) for ${companyName}`),
+  });
+  await expect(toggle).toBeVisible();
+  if (/sync on for/.test((await toggle.getAttribute("aria-label")) ?? "")) await toggle.click();
   await expect(
     page.getByRole("button", { name: `Switch Snipe-IT sync off for ${companyName}` }),
   ).toBeVisible();

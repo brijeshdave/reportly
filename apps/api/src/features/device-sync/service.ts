@@ -5,7 +5,6 @@ import {
   DEFAULT_SYNC_MAP,
   type DeviceSyncConfig,
   ERROR_CODES,
-  NEW_TYPE_PREFIX,
   type SaveDeviceSync,
   type SnipeOptions,
   type SyncCounts,
@@ -204,11 +203,13 @@ export async function apply(id: string, companyId: string): Promise<SyncRun> {
   if ((await repo.newestRun(companyId))?.id !== id) {
     throw conflict("There is a newer run. Preview again and apply that one.");
   }
-  const { newTypesDepartmentId } = await getConfig(companyId);
-  const needsTypes = run.names.some((n) => n.matchId?.startsWith(NEW_TYPE_PREFIX));
-  if (needsTypes && !newTypesDepartmentId) {
-    throw conflict("The setup has changed since this preview. Preview again.");
+  // The preview was worked out from the setup as it stood. Matches saved since are not
+  // in it, and applying it anyway looks exactly like the matching having failed.
+  const connection = await repo.getConnection(companyId);
+  if (!connection || connection.updatedAt > new Date(run.createdAt)) {
+    throw conflict("The setup or the matches have changed since this preview. Preview again.");
   }
+  const { newTypesDepartmentId } = await getConfig(companyId);
   if (!(await repo.applyRun(id, companyId, newTypesDepartmentId)))
     throw conflict("This run has already been dealt with");
   return getRun(id, companyId);
