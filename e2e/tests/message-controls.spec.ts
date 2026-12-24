@@ -12,10 +12,10 @@ test("hides the forgot-password link when an administrator handles resets", asyn
 }) => {
   await page.goto("/settings?tab=auth");
 
-  // Each setting is a card headed `namespace.key`, so that heading is the anchor
+  // Each setting is a card headed by its title, so that heading is the anchor
   // and its parent is the card. Filtering divs by visible text instead happily
   // matches an outer container that holds no control at all.
-  const card = page.getByRole("heading", { name: "auth.passwordReset" }).locator("xpath=..");
+  const card = page.getByRole("heading", { name: "Forgotten passwords" }).locator("xpath=..");
   await card.getByLabel("Allow self service").uncheck();
   await card.getByRole("button", { name: "Save changes" }).click();
   await expect(card.getByText(/Saved/i)).toBeVisible();

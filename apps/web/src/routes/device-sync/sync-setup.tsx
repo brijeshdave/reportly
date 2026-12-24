@@ -12,6 +12,7 @@ import {
   saveDeviceSyncSchema,
 } from "@reportly/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 
 import { MultiSelect } from "@/components/multi-select.js";
 import { ErrorAlert } from "@/components/ui/error-alert.js";
@@ -40,6 +41,10 @@ export function SyncSetup({ config }: { config: DeviceSyncConfig }) {
       ...v,
       baseUrl: v.baseUrl.trim(),
       token: v.token.trim() || undefined,
+      // Kept on tabs of their own. This form's copies are as old as the page.
+      categories: config.categories,
+      updateOnly: config.updateOnly,
+      aliases: config.aliases,
     }),
     submit: saveSyncConfig,
     onSuccess: async () => {
@@ -107,8 +112,8 @@ export function SyncSetup({ config }: { config: DeviceSyncConfig }) {
         <div>
           <h2 className="text-sm font-semibold">Which assets</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Everything that matches comes into the company you are working in. Leave a box empty for
-            all of them.
+            Everything that matches comes into the company you are working in. Leave this empty for
+            every Snipe-IT company.
           </p>
         </div>
         <Field label="Snipe-IT companies">
@@ -122,31 +127,17 @@ export function SyncSetup({ config }: { config: DeviceSyncConfig }) {
             />
           )}
         </Field>
-        <Field label="Categories">
-          {(props) => (
-            <MultiSelect
-              {...props}
-              values={values.categories}
-              onChange={(next) => form.set("categories", next)}
-              options={choices(options.data?.categories, values.categories)}
-              placeholder="All categories"
-            />
-          )}
-        </Field>
-        <Field
-          label="Only update these categories"
-          hint="Their devices are never added, removed, made inactive or given another type. Choose your printers here. A device with cartridges or counters is always protected."
-        >
-          {(props) => (
-            <MultiSelect
-              {...props}
-              values={values.updateOnly}
-              onChange={(next) => form.set("updateOnly", next)}
-              options={choices(options.data?.categories, values.updateOnly)}
-              placeholder="None"
-            />
-          )}
-        </Field>
+        <p className="text-sm">
+          What happens to each category is on the{" "}
+          <Link
+            to="/device-sync"
+            search={{ tab: "categories" }}
+            className="font-medium text-primary underline"
+          >
+            Categories
+          </Link>{" "}
+          tab.
+        </p>
         <label className="flex items-center gap-2 text-sm">
           <input
             type="checkbox"

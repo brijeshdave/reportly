@@ -28,7 +28,13 @@ test.beforeAll(async () => {
     ],
     "/api/v1/fields": [{ id: 1, name: "Department (Asset)" }],
     "/api/v1/companies": [{ id: 1, name: "Example Ltd" }],
-    "/api/v1/categories": [{ id: 1, name: "Switch" }],
+    "/api/v1/categories": [
+      { id: 1, name: "Switch", category_type: "asset", assets_count: 1 },
+      { id: 2, name: "Laser printers", category_type: "asset", assets_count: 42 },
+      { id: 3, name: "Label printers", category_type: "asset", assets_count: 9 },
+      { id: 4, name: "Laptops", category_type: "asset", assets_count: 310 },
+      { id: 5, name: "Office licences", category_type: "license", assets_count: 0 },
+    ],
   };
   snipe = createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://x");
@@ -70,8 +76,38 @@ test("a device comes in from Snipe-IT, and goes again when the sync is undone", 
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Connected to Snipe-IT.")).toBeVisible();
   await page.screenshot({ path: "test-results/device-sync-setup.png", fullPage: true });
-  await page.getByText("Only update these categories").scrollIntoViewIfNeeded();
-  await page.screenshot({ path: "test-results/device-sync-update-only.png" });
+
+  // Every printer category at once, by searching for them, and one left out.
+  await page.getByRole("tab", { name: "Categories" }).click();
+  await expect(page.getByText("Laptops", { exact: true })).toBeVisible();
+  await expect(page.getByText("Office licences")).toHaveCount(0);
+  await page.getByLabel("Find a category").fill("printers");
+  await page.getByRole("button", { name: "Set all shown to Only update" }).click();
+  await page.getByLabel("Find a category").fill("");
+  await page
+    .getByRole("group", { name: "What to do with Laptops" })
+    .getByRole("button", { name: "Leave out" })
+    .click();
+  await expect(page.getByText("3 changed, not saved yet.")).toBeVisible();
+  await page.screenshot({ path: "test-results/device-sync-categories.png", fullPage: true });
+  await page.getByRole("button", { name: "Save categories" }).click();
+  await expect(page.getByText(/^Saved\. Preview a sync/)).toBeVisible();
+
+  // The Setup tab was open all along. Saving it must not put the old choices back.
+  await page.getByRole("tab", { name: "Setup" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Connected to Snipe-IT.")).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await page.goto("/device-sync?tab=categories");
+  const chosen = (name: string) =>
+    page.getByRole("group", { name: `What to do with ${name}` }).locator('[aria-pressed="true"]');
+  await expect(chosen("Laser printers")).toHaveText("Only update");
+  await expect(chosen("Laptops")).toHaveText("Leave out");
+  await expect(chosen("Switch")).toHaveText("Sync");
+  // The stand-in's one asset has no category, so everything has to be in for it to arrive.
+  await page.getByRole("button", { name: "Set all shown to Sync" }).click();
+  await page.getByRole("button", { name: "Save categories" }).click();
+  await expect(page.getByText(/^Saved\. Preview a sync/)).toBeVisible();
 
   await page.getByRole("tab", { name: "Sync", exact: true }).click();
   await page.getByRole("button", { name: "Preview a sync" }).click();

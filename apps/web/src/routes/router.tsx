@@ -1002,7 +1002,7 @@ const settingsRoute = createRoute({
   beforeLoad: requirePermission(PERMISSIONS.SETTINGS_READ),
   component: function SettingsRoute() {
     const { tab } = settingsRoute.useSearch();
-    return <SettingsPage tab={tab ?? "auth"} />;
+    return <SettingsPage tab={tab ?? ""} />;
   },
 });
 

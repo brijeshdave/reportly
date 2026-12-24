@@ -127,7 +127,8 @@ export type DeviceSyncConfig = z.infer<typeof deviceSyncConfigSchema>;
 export const snipeOptionsSchema = z.object({
   customFields: z.array(z.string()),
   companies: z.array(z.string()),
-  categories: z.array(z.string()),
+  /** With how many assets each holds, where Snipe-IT says. */
+  categories: z.array(z.object({ name: z.string(), assets: z.number().int().nullable() })),
 });
 export type SnipeOptions = z.infer<typeof snipeOptionsSchema>;
 

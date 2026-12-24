@@ -7,6 +7,7 @@ import { Plus, X } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 
 import { SearchableSelect } from "@/components/searchable-select.js";
+import { settingTitle } from "@/components/settings/setting-titles.js";
 import { Alert, Field, Input, Spinner, Textarea } from "@/components/ui/form.js";
 import { Button, Card } from "@/components/ui/primitives.js";
 import { useForm, type ParsesInto } from "@/hooks/use-form.js";
@@ -424,9 +425,7 @@ export function SettingForm({
 
   return (
     <Card className="p-6">
-      <h2 className="text-sm font-semibold">
-        {def.namespace}.{def.key}
-      </h2>
+      <h2 className="text-sm font-semibold">{settingTitle(def)}</h2>
       <p className="mt-1 text-sm text-muted-foreground">{def.description}</p>
 
       {/* Nested rather than replacing the card: `Card` takes no `asChild`. */}

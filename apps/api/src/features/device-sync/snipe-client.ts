@@ -154,6 +154,29 @@ export async function fetchAssets(access: SnipeAccess): Promise<SnipeAsset[]> {
   return [...assets.values()];
 }
 
+const categorySchema = z.object({
+  name: z.unknown(),
+  category_type: z.string().nullish(),
+  assets_count: z.number().int().nullish(),
+});
+
+/** Snipe-IT keeps licences, accessories and the like in the same list. Those never sync. */
+async function assetCategories(access: SnipeAccess): Promise<SnipeOptions["categories"]> {
+  const found = new Map<string, number | null>();
+  for (const row of await all(access, "categories")) {
+    const category = categorySchema.safeParse(row);
+    if (!category.success) continue;
+    const { category_type: type, assets_count: assets } = category.data;
+    const name = decodeText(category.data.name);
+    if (!name || (type && type.toLowerCase() !== "asset")) continue;
+    // Names can repeat there, and a sync goes by the name.
+    found.set(name, assets == null ? (found.get(name) ?? null) : (found.get(name) ?? 0) + assets);
+  }
+  return [...found]
+    .map(([name, assets]) => ({ name, assets }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
 export async function fetchOptions(access: SnipeAccess): Promise<SnipeOptions> {
   const names = async (path: string) => {
     const rows = await all(access, path);
@@ -163,6 +186,6 @@ export async function fetchOptions(access: SnipeAccess): Promise<SnipeOptions> {
   return {
     customFields: await names("fields"),
     companies: await names("companies"),
-    categories: await names("categories"),
+    categories: await assetCategories(access),
   };
 }

@@ -9,6 +9,7 @@ import { PageTabs, TabPanel } from "@/components/page-tabs.js";
 import { ErrorAlert } from "@/components/ui/error-alert.js";
 import { Spinner } from "@/components/ui/form.js";
 import { PageHeader } from "@/components/ui/primitives.js";
+import { SyncCategories } from "@/routes/device-sync/sync-categories.js";
 import { SyncMatching } from "@/routes/device-sync/sync-matching.js";
 import { SyncRuns } from "@/routes/device-sync/sync-runs.js";
 import { SyncSetup } from "@/routes/device-sync/sync-setup.js";
@@ -16,6 +17,7 @@ import { fetchSyncConfig } from "@/services/device-sync.js";
 
 const TABS = [
   { id: "sync", label: "Sync" },
+  { id: "categories", label: "Categories" },
   { id: "matching", label: "Matching" },
   { id: "setup", label: "Setup" },
 ];
@@ -42,6 +44,9 @@ export function DeviceSyncPage({ tab }: { tab: string }) {
       />
       <TabPanel id="sync" active={active}>
         <SyncRuns config={config.data} />
+      </TabPanel>
+      <TabPanel id="categories" active={active}>
+        <SyncCategories config={config.data} />
       </TabPanel>
       <TabPanel id="matching" active={active}>
         <SyncMatching config={config.data} />

@@ -20,21 +20,32 @@ On the **Setup** tab:
 3. **Fields.** Choose which Snipe-IT field fills each of yours. Custom fields are in
    the list too. For each, decide whether **Snipe-IT wins** or it should **only fill if
    empty**.
-4. **Only update these categories.** Choose your printers here. See below.
 
 Sites and departments are only ever matched to ones Reportly already has. Types can be
 created: choose a department under **Create missing types in**, and a Snipe-IT category
 with no matching type becomes a new one there. A new type keeps the cartridges its
 printers already took.
 
+## Choosing categories
+
+The **Categories** tab lists every asset category in Snipe-IT with how many assets it holds.
+Choose one of three for each:
+
+- **Sync** adds, updates and retires devices.
+- **Only update** keeps known devices up to date and does nothing else.
+- **Leave out** does not touch them.
+
+To set many at once, type part of a name, such as "printer", then use **Set these to**. Press
+**Save categories** at the bottom. If you leave any out, a category added to Snipe-IT later is
+left out too until you choose it.
+
 ## Keeping printers safe
 
 Printers carry cartridges and counters, so a sync treats them with more care.
 
-- **Choose the categories** to sync. Every device outside them is left exactly as it is.
-- **Only update these categories** lists the ones Snipe-IT may bring up to date and nothing
-  more. The sync can change a device's name, asset ID, serial, site and department. It never
-  adds or removes one, changes its type, or makes it inactive.
+- **Leave out** a category and every device in it stays exactly as it is.
+- **Only update** suits printers. The sync can change a device's name, asset ID, serial, site
+  and department. It never adds or removes one, changes its type, or makes it inactive.
 - **A device with cartridges, counters or a place on the print log** is always treated this
   way, whether or not its category is chosen.
 
