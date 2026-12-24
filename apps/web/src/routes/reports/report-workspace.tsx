@@ -16,6 +16,7 @@ import {
   REPORT_RANGE_LABELS,
   REPORT_SOURCES,
   isPartSource,
+  isPrintLogSource,
   sourceSupportsPerson,
   REPORT_SOURCE_LABELS,
   isShiftSource,
@@ -374,7 +375,8 @@ function ControlsPanel({
   });
   // Whether this company uses the cartridges module, from the session — the same
   // fact the sidebar reads to decide whether the whole area exists.
-  const partsEnabled = useSuspenseQuery(sessionQuery).data.modules.parts;
+  const { parts: partsEnabled, printLog: printLogEnabled } =
+    useSuspenseQuery(sessionQuery).data.modules;
 
   const isJournal = definition.source === "journal";
   // The two end-user reports read the journal, so every journal filter means
@@ -427,7 +429,10 @@ function ControlsPanel({
               somebody who has not been granted it: offering a report whose every
               run answers 404 — or now 403 — is worse than not offering it. */}
           {REPORT_SOURCES.filter(
-            (s) => (partsEnabled || !isPartSource(s)) && permissions.mayRead(s),
+            (s) =>
+              (partsEnabled || !isPartSource(s)) &&
+              (printLogEnabled || !isPrintLogSource(s)) &&
+              permissions.mayRead(s),
           ).map((s) => (
             <option key={s} value={s}>
               {REPORT_SOURCE_LABELS[s]}
@@ -648,6 +653,37 @@ function ControlsPanel({
           </Labeled>
         </>
       )}
+
+      {isPrintLogSource(definition.source) ? (
+        <div className="flex flex-col gap-2 border-t border-border pt-3">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Filters
+          </h3>
+          <FilterField label="Location">
+            <MultiSelect
+              values={filterValues("locationId")}
+              onChange={(v) => setFilter("locationId", v)}
+              options={idOpts(locations.data)}
+              placeholder="Any location"
+            />
+          </FilterField>
+          <FilterField label="Department">
+            <MultiSelect
+              values={filterValues("departmentId")}
+              onChange={(v) => setFilter("departmentId", v)}
+              options={idOpts(departments.data)}
+              placeholder="Any department"
+            />
+          </FilterField>
+          <FilterField label="Printer">
+            <DeviceFilter
+              values={filterValues("deviceId")}
+              onChange={(v) => setFilter("deviceId", v)}
+              locationIds={filterValues("locationId")}
+            />
+          </FilterField>
+        </div>
+      ) : null}
 
       {!isJournal && !isEndUser ? null : (
         <>

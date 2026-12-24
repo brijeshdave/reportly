@@ -386,6 +386,17 @@ export const NOTIFICATION_TYPES: readonly NotificationTypeDef[] = [
     defaultChannels: DEFAULT_INAPP,
   },
 
+  {
+    type: "print-log.missing",
+    lane: "action",
+    category: "devices",
+    label: "Printer counters still to read today",
+    description: "The hour set for the print log came and some printers had no counter yet.",
+    audience: "operators",
+    permission: "print-log:log",
+    defaultChannels: DEFAULT_INAPP,
+  },
+
   // --- system ---
   {
     type: "backup.failed",

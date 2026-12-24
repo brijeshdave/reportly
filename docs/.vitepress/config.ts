@@ -111,6 +111,7 @@ export default defineConfig({
           { text: "Routines", link: "/user/routines" },
           { text: "Cartridges", link: "/user/cartridges" },
           { text: "Snipe-IT sync", link: "/user/device-sync" },
+          { text: "Print log", link: "/user/print-log" },
           { text: "End users", link: "/user/end-users" },
           { text: "Workload reports", link: "/user/workload" },
           { text: "Import & export", link: "/user/import-export" },

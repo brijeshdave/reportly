@@ -42,7 +42,7 @@ const session: Session = {
   permissions: [],
   passwordExpired: false,
   queueAdmin: "off",
-  modules: { parts: true, deviceEntry: true, deviceSync: false },
+  modules: { parts: true, deviceEntry: true, deviceSync: false, printLog: false },
   plannedWork: false,
   systemRoles: true,
   twoFactor: { required: false, enrolled: false, deadline: null, overdue: false },

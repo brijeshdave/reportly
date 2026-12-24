@@ -45,6 +45,7 @@ import { vocabularyRoutes } from "@/features/vocabulary/routes.js";
 import { commentsRoutes } from "@/features/comments/routes.js";
 import { assetsRoutes } from "@/features/assets/routes.js";
 import { deviceSyncRoutes } from "@/features/device-sync/routes.js";
+import { printLogRoutes } from "@/features/print-log/routes.js";
 import { devicesRoutes } from "@/features/devices/routes.js";
 import { downtimeRoutes } from "@/features/downtime/routes.js";
 import { tasksRoutes } from "@/features/tasks/routes.js";
@@ -178,6 +179,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(vocabularyRoutes, { prefix: API_PREFIX });
   await app.register(assetsRoutes, { prefix: API_PREFIX });
   await app.register(deviceSyncRoutes, { prefix: API_PREFIX });
+  await app.register(printLogRoutes, { prefix: API_PREFIX });
   await app.register(devicesRoutes, { prefix: API_PREFIX });
   await app.register(journalRoutes, { prefix: API_PREFIX });
   await app.register(downtimeRoutes, { prefix: API_PREFIX });

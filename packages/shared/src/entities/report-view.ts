@@ -205,6 +205,13 @@ export const REPORT_SOURCES = [
   // asks: whose equipment keeps failing, and who keeps needing help.
   "end_user_issues",
   "end_user_summary",
+  // The daily printer log: the sheet itself, then the same pages by machine, by
+  // place and by month, and the days nobody read one.
+  "print_log_daily",
+  "print_log_printers",
+  "print_log_places",
+  "print_log_monthly",
+  "print_log_missed",
 ] as const;
 export type ReportSource = (typeof REPORT_SOURCES)[number];
 
@@ -244,6 +251,11 @@ export const REPORT_VIEW_PERMISSION: Record<ReportSource, Permission> = {
   dept_irregularity: "reports:view:dept_irregularity",
   end_user_issues: "reports:view:end_user_issues",
   end_user_summary: "reports:view:end_user_summary",
+  print_log_daily: "reports:view:print_log_daily",
+  print_log_printers: "reports:view:print_log_printers",
+  print_log_places: "reports:view:print_log_places",
+  print_log_monthly: "reports:view:print_log_monthly",
+  print_log_missed: "reports:view:print_log_missed",
 };
 
 /**
@@ -307,6 +319,11 @@ export const REPORT_SCOPE: Record<ReportSource, ReportScopeShape> = {
   // is what stops one plant's helpdesk reading another's.
   end_user_issues: "people",
   end_user_summary: "people",
+  print_log_daily: "place",
+  print_log_printers: "place",
+  print_log_places: "place",
+  print_log_monthly: "place",
+  print_log_missed: "place",
 };
 
 /** Every per-report key, for seeding a role that may read all of them. */
@@ -344,6 +361,11 @@ export const REPORT_SOURCE_LABELS: Record<ReportSource, string> = {
   dept_irregularity: "Irregularity — who did little or nothing",
   end_user_issues: "End users — every issue, by person affected",
   end_user_summary: "End users — summary per person",
+  print_log_daily: "Print log — every reading",
+  print_log_printers: "Print log — pages by printer",
+  print_log_places: "Print log — pages by site and department",
+  print_log_monthly: "Print log — month by month",
+  print_log_missed: "Print log — missed readings",
 };
 
 /** The sources that read the cartridges module, hidden where it is switched off. */
@@ -359,6 +381,10 @@ export const PART_SOURCES = [
   "printer_pages",
   "part_pages",
 ] as const;
+/** The daily printer log's reports, offered only where the company keeps one. */
+export function isPrintLogSource(source: ReportSource): boolean {
+  return source.startsWith("print_log_");
+}
 export function isPartSource(source: ReportSource): boolean {
   return (PART_SOURCES as readonly string[]).includes(source);
 }
@@ -533,6 +559,7 @@ export const REPORT_DOMAINS = [
   "Scheduling",
   "Routines",
   "Cartridges",
+  "Print log",
   "Workload",
 ] as const;
 export type ReportDomain = (typeof REPORT_DOMAINS)[number];
@@ -543,6 +570,7 @@ export function reportDomain(source: ReportSource): ReportDomain {
   if (source.startsWith("shift_")) return "Scheduling";
   if (source.startsWith("routine_")) return "Routines";
   if (isPartSource(source)) return "Cartridges";
+  if (isPrintLogSource(source)) return "Print log";
   switch (source) {
     case "downtime":
       return "Downtime";
@@ -825,6 +853,17 @@ export const ALL_REPORT_COLUMN_LABELS: Record<string, string> = {
   worst: "Worst severity",
   repeatCategory: "Most common",
   lastEntry: "Last entry",
+  // The daily printer log.
+  day: "Day",
+  assetTag: "Asset ID",
+  counter: "Counter",
+  pagesPerDay: "Pages per day",
+  days: "Days covered",
+  readBy: "Read by",
+  note: "Note",
+  readings: "Readings",
+  share: "Share",
+  printers: "Printers",
 };
 
 /**
@@ -864,6 +903,11 @@ export const MAX_CUSTOM_RANGE_DAYS: Record<ReportSource, number> = {
   // so it is capped like the journal it is made of.
   end_user_issues: 31,
   end_user_summary: 366,
+  print_log_daily: 366,
+  print_log_printers: 366,
+  print_log_places: 366,
+  print_log_monthly: 366,
+  print_log_missed: 366,
   // A cartridge's life is measured in months, and the health reports are only
   // meaningful over enough tours to see a pattern.
   part_register: 366,
@@ -1043,6 +1087,52 @@ export const PART_PAGES_COLUMNS = [
   "ofRated",
 ] as const;
 
+/** `days` is how many days a reading covers: more than one where some were missed. */
+export const PRINT_LOG_DAILY_COLUMNS = [
+  "day",
+  "printer",
+  "assetTag",
+  "site",
+  "department",
+  "counter",
+  "pages",
+  "days",
+  "readBy",
+  "note",
+] as const;
+export const PRINT_LOG_PRINTERS_COLUMNS = [
+  "printer",
+  "assetTag",
+  "site",
+  "department",
+  "readings",
+  "missed",
+  "pages",
+  "pagesPerDay",
+  "share",
+] as const;
+export const PRINT_LOG_PLACES_COLUMNS = [
+  "site",
+  "department",
+  "printers",
+  "pages",
+  "share",
+] as const;
+export const PRINT_LOG_MONTHLY_COLUMNS = [
+  "month",
+  "printers",
+  "readings",
+  "pages",
+  "change",
+] as const;
+export const PRINT_LOG_MISSED_COLUMNS = [
+  "day",
+  "printer",
+  "assetTag",
+  "site",
+  "department",
+] as const;
+
 export function columnsForSource(source: ReportSource): readonly string[] {
   if (source === "printer_pages") return PRINTER_PAGES_COLUMNS;
   if (source === "part_pages") return PART_PAGES_COLUMNS;
@@ -1065,6 +1155,11 @@ export function columnsForSource(source: ReportSource): readonly string[] {
   if (source === "routine_compliance") return ROUTINE_COMPLIANCE_COLUMNS;
   if (source === "end_user_issues") return END_USER_ISSUE_COLUMNS;
   if (source === "end_user_summary") return END_USER_SUMMARY_COLUMNS;
+  if (source === "print_log_daily") return PRINT_LOG_DAILY_COLUMNS;
+  if (source === "print_log_printers") return PRINT_LOG_PRINTERS_COLUMNS;
+  if (source === "print_log_places") return PRINT_LOG_PLACES_COLUMNS;
+  if (source === "print_log_monthly") return PRINT_LOG_MONTHLY_COLUMNS;
+  if (source === "print_log_missed") return PRINT_LOG_MISSED_COLUMNS;
   return REPORT_COLUMNS;
 }
 

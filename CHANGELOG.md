@@ -18,6 +18,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   can run daily. Names that differ are matched on their own tab, types can be created
   from categories, and devices Snipe-IT lacks can be removed. Off until a superadmin switches it on.
 
+- **Print log.** Chosen printers' page counters, once a day, with the pages worked out:
+  a daily sheet, graphs, five reports and a reminder. It shares one counter with the
+  cartridge module. Off until a superadmin switches it on.
 - **Device pickers say which device.** The journal and the report filter show type,
   asset ID, serial, site and department under each name, and all of them can be
   searched. Choosing a site offers only its devices. The report filter reaches the whole register, not its first hundred.

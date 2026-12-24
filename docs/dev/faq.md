@@ -94,6 +94,17 @@ so a database dump does not carry a usable one. Changing that secret means pasti
 the token again. Not covered: a scheduled run never deletes here, and nothing is ever
 written back.
 
+### Where do a printer's pages come from?
+
+One table, `device_meter_readings`, whoever read the counter. A daily reading is a row
+with `log_day` set, unique per printer and day; a cartridge swap is a row with a
+`placement_id`. `printsByDay` in shared turns the series into pages and is the only
+place that does, so the graphs and the five reports cannot disagree.
+
+A day filled in later is given the last second of that day, in the company's time zone,
+which is what keeps the series in order. Not covered: a missed day is never split into
+an estimate per day; the next reading carries all of it and says how many days it covers.
+
 ### Why can I not just import the schema in both places?
 
 You can — from `@reportly/shared`. What you must not do is _re-declare_ it. A

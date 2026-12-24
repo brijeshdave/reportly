@@ -1,0 +1,30 @@
+// Author: Brijesh Dave <https://github.com/brijeshdave>
+// Daily printer log service: the sheet, the printers on it, and its figures.
+import type {
+  DailyLogSettings,
+  LoggedPrinter,
+  PrintSheet,
+  PrintSummary,
+  SavePrintSheet,
+} from "@reportly/shared";
+
+import { http } from "@/services/http.js";
+
+export const fetchPrintSheet = (day?: string) =>
+  http.get<PrintSheet>("/print-log/sheet", { query: { day } });
+export const savePrintSheet = (day: string, input: SavePrintSheet) =>
+  http.put<PrintSheet>(`/print-log/sheet/${day}`, input);
+export const removePrintReading = (id: string) => http.delete<null>(`/print-log/readings/${id}`);
+
+export const fetchLoggedPrinters = () => http.get<LoggedPrinter[]>("/print-log/printers");
+export const addLoggedPrinters = (input: { deviceIds?: string[]; typeId?: string }) =>
+  http.post<{ added: number }>("/print-log/printers", input);
+export const removeLoggedPrinter = (deviceId: string) =>
+  http.delete<null>(`/print-log/printers/${deviceId}`);
+
+export const fetchPrintLogSettings = () => http.get<DailyLogSettings>("/print-log/settings");
+export const savePrintLogSettings = (input: DailyLogSettings) =>
+  http.put<DailyLogSettings>("/print-log/settings", input);
+
+export const fetchPrintSummary = (query: { from: string; to: string; locationId?: string }) =>
+  http.get<PrintSummary>("/print-log/summary", { query });

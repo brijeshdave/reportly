@@ -255,6 +255,8 @@ const REPORT_FAMILIES: { name: string; matches: (source: ReportSource) => boolea
     name: "Cartridge reports viewer",
     matches: (s) => s.startsWith("part_") || s.startsWith("printer_"),
   },
+  // Not "printer_": the cartridge family above already claims that prefix.
+  { name: "Print log reports viewer", matches: (s) => s.startsWith("print_log_") },
   { name: "Leaderboard reports viewer", matches: (s) => s === "leaderboard" },
   { name: "Workload reports viewer", matches: (s) => s.startsWith("dept_") },
   // Who the work was about, rather than who did it. Its own family because it is
@@ -349,6 +351,30 @@ export const AREA_ROLES: { name: string; permissions: Permission[] }[] = [
   {
     name: "Device sync viewer",
     permissions: [PERMISSIONS.DEVICE_SYNC_VIEW, PERMISSIONS.DEVICES_READ],
+  },
+  {
+    name: "Print log admin",
+    permissions: [
+      PERMISSIONS.PRINT_LOG_VIEW,
+      PERMISSIONS.PRINT_LOG_LOG,
+      PERMISSIONS.PRINT_LOG_CORRECT,
+      PERMISSIONS.PRINT_LOG_MANAGE,
+      PERMISSIONS.DEVICES_READ,
+      PERMISSIONS.LOCATIONS_READ,
+    ],
+  },
+  {
+    // Fills in the sheet, and may fix a slip of their own the same day.
+    name: "Print log editor",
+    permissions: [
+      PERMISSIONS.PRINT_LOG_VIEW,
+      PERMISSIONS.PRINT_LOG_LOG,
+      PERMISSIONS.LOCATIONS_READ,
+    ],
+  },
+  {
+    name: "Print log viewer",
+    permissions: [PERMISSIONS.PRINT_LOG_VIEW, PERMISSIONS.LOCATIONS_READ],
   },
   {
     name: "Assets & devices editor",

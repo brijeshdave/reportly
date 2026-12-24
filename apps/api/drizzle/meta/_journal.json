@@ -288,6 +288,13 @@
       "when": 1786791600031,
       "tag": "0040_device_sync_names",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1786791600032,
+      "tag": "0041_print_log",
+      "breakpoints": true
     }
   ]
 }

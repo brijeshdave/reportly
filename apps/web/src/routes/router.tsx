@@ -116,6 +116,9 @@ const RoutineEditorPage = lazy(() =>
 const DeviceSyncPage = lazy(() =>
   import("@/routes/device-sync/device-sync-page.js").then((m) => ({ default: m.DeviceSyncPage })),
 );
+const PrintLogPage = lazy(() =>
+  import("@/routes/print-log/print-log-page.js").then((m) => ({ default: m.PrintLogPage })),
+);
 const SettingsPage = lazy(() =>
   import("@/routes/settings/settings-page.js").then((m) => ({ default: m.SettingsPage })),
 );
@@ -999,6 +1002,17 @@ const deviceSyncRoute = createRoute({
   },
 });
 
+const printLogRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: "/print-log",
+  validateSearch: tabSearch,
+  beforeLoad: requirePermission(PERMISSIONS.PRINT_LOG_VIEW),
+  component: function PrintLogRoute() {
+    const { tab } = printLogRoute.useSearch();
+    return <PrintLogPage tab={tab ?? "sheet"} />;
+  },
+});
+
 const featuresRoute = createRoute({
   getParentRoute: () => authedRoute,
   path: "/settings/features",
@@ -1186,6 +1200,7 @@ const routeTree = rootRoute.addChildren([
     settingsRoute,
     featuresRoute,
     deviceSyncRoute,
+    printLogRoute,
     ssoRoute,
     logsRoute,
     backupsRoute,

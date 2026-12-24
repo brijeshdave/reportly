@@ -10,12 +10,13 @@ import {
   DEVICE_ENTRY_FEATURE,
   DEVICE_SYNC_FEATURE,
   PARTS_MODULE,
+  PRINT_LOG_FEATURE,
   type SettingDef,
   type partsModuleSchema,
   type featureSwitchSchema,
 } from "@/settings/registry.js";
 
-export const FEATURE_IDS = ["parts", "deviceEntry", "deviceSync"] as const;
+export const FEATURE_IDS = ["parts", "deviceEntry", "deviceSync", "printLog"] as const;
 export type FeatureId = (typeof FEATURE_IDS)[number];
 export const featureIdSchema = z.enum(FEATURE_IDS);
 
@@ -55,6 +56,14 @@ export const FEATURE_SWITCHES: readonly FeatureSwitch[] = [
     description:
       "Fill the device register from Snipe-IT, one way. Nothing is ever written back to it.",
     nav: ["/device-sync"],
+  },
+  {
+    id: "printLog",
+    def: PRINT_LOG_FEATURE,
+    label: "Print log",
+    description:
+      "Read the page counter of chosen printers once a day, with graphs and reports of what was printed.",
+    nav: ["/print-log"],
   },
 ];
 

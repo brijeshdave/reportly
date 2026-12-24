@@ -34,6 +34,7 @@ import {
   SHIFT_ROSTER_COLUMNS,
   ERROR_CODES,
   can,
+  civilDay,
   isOnTime,
   occurrenceDates,
   shiftDurationMinutes,
@@ -56,6 +57,7 @@ import {
   PRINTER_HEALTH_COLUMNS,
   PRINTER_PAGES_COLUMNS,
   isPartSource,
+  isPrintLogSource,
   meanPages,
   sourceSupportsPerson,
   pagesAcross,
@@ -69,6 +71,9 @@ import type { AssetReliability } from "@reportly/shared";
 
 import { withLocationsNullable } from "@/core/db/scoped.js";
 import { getEffectiveSetting } from "@/core/settings/service.js";
+import { timezoneFor } from "@/core/timezone.js";
+import { printLogReport } from "@/features/print-log/reports.js";
+import { requirePrintLog } from "@/features/print-log/service.js";
 import * as partsRepo from "@/features/reports/parts-repo.js";
 import {
   runDeptIrregularity,
@@ -228,13 +233,15 @@ export async function runReport(
                                       ? await runEndUserSummary(ctx, definition, from, to)
                                       : isPartSource(definition.source)
                                         ? await runCartridges(ctx, definition, from, to)
-                                        : await runJournal(
-                                            ctx,
-                                            definition,
-                                            from,
-                                            to,
-                                            tzOffsetMinutes,
-                                          );
+                                        : isPrintLogSource(definition.source)
+                                          ? await runPrintLog(ctx, definition, from, to)
+                                          : await runJournal(
+                                              ctx,
+                                              definition,
+                                              from,
+                                              to,
+                                              tzOffsetMinutes,
+                                            );
 
   const companyName = ctx.companyId ? await companyNameOf(ctx.companyId) : null;
 
@@ -1706,6 +1713,27 @@ async function runPartHandling(
       },
     }));
   return oneGroup("Who handles the cartridges", rows, PART_HANDLING_COLUMNS);
+}
+
+/** The daily print log's reports, in the days the company counts by. */
+async function runPrintLog(
+  ctx: AuthContext,
+  definition: ReportDefinition,
+  from: Date,
+  to: Date,
+): Promise<SourceResult> {
+  const companyId = await requirePrintLog(ctx);
+  const timeZone = await timezoneFor(companyId);
+  const { label, rows, columns } = await printLogReport(
+    ctx,
+    companyId,
+    definition.source,
+    civilDay(from, timeZone),
+    // `to` is the first instant after the window.
+    civilDay(new Date(to.getTime() - 1), timeZone),
+    definition.filters,
+  );
+  return oneGroup(label, rows, columns);
 }
 
 /** One ungrouped block — every cartridge report is a flat table. */

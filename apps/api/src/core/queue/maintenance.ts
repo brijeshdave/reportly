@@ -13,6 +13,7 @@ import { checkQueueHealth } from "@/core/queue/health.js";
 import { getSystemSetting } from "@/core/settings/service.js";
 import { runDueSyncs } from "@/features/device-sync/service.js";
 import { pruneRead } from "@/features/notifications/repo.js";
+import { runPrintLogReminders } from "@/features/print-log/service.js";
 import { runInactivitySweep } from "@/features/reminders/inactivity.js";
 import { pruneReminderMarks, runReminderSweep } from "@/features/reminders/service.js";
 
@@ -20,6 +21,7 @@ export const MAINTENANCE_QUEUE = "maintenance";
 export const LOG_RETENTION_JOB = "log-retention";
 export const NOTIFICATION_PRUNE_JOB = "notification-prune";
 export const DEVICE_SYNC_JOB = "device-sync";
+export const DAILY_LOG_JOB = "daily-log-reminders";
 export const REMINDER_SWEEP_JOB = "reminder-sweep";
 export const QUEUE_HEALTH_JOB = "queue-health";
 
@@ -121,6 +123,15 @@ export async function scheduleDeviceSync(): Promise<void> {
   );
 }
 
+/** Register the hourly look for daily logs still to be filled in. */
+export async function scheduleDailyLogReminders(): Promise<void> {
+  await getMaintenanceQueue().upsertJobScheduler(
+    DAILY_LOG_JOB,
+    { pattern: "2 * * * *" },
+    { name: DAILY_LOG_JOB },
+  );
+}
+
 export function createMaintenanceWorker(): Worker {
   return new Worker(
     MAINTENANCE_QUEUE,
@@ -133,6 +144,11 @@ export function createMaintenanceWorker(): Worker {
       if (job.name === NOTIFICATION_PRUNE_JOB) {
         const result = await runNotificationPrune();
         logger.info({ feature: "maintenance", ...result }, "Notification prune completed");
+        return;
+      }
+      if (job.name === DAILY_LOG_JOB) {
+        const result = await runPrintLogReminders();
+        logger.info({ feature: "maintenance", ...result }, "Daily log reminders completed");
         return;
       }
       if (job.name === QUEUE_HEALTH_JOB) {

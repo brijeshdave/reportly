@@ -239,6 +239,11 @@ export const PERMISSIONS = {
   // question from what any technician did.
   REPORTS_VIEW_END_USER_ISSUES: "reports:view:end_user_issues",
   REPORTS_VIEW_END_USER_SUMMARY: "reports:view:end_user_summary",
+  REPORTS_VIEW_PRINT_LOG_DAILY: "reports:view:print_log_daily",
+  REPORTS_VIEW_PRINT_LOG_PRINTERS: "reports:view:print_log_printers",
+  REPORTS_VIEW_PRINT_LOG_PLACES: "reports:view:print_log_places",
+  REPORTS_VIEW_PRINT_LOG_MONTHLY: "reports:view:print_log_monthly",
+  REPORTS_VIEW_PRINT_LOG_MISSED: "reports:view:print_log_missed",
   REPORTS_MANAGE: "reports:manage",
 
   // The dedicated leaderboard page — the podium ranking of people by points earned.
@@ -335,6 +340,17 @@ export const PERMISSIONS = {
   DEVICE_SYNC_VIEW: "device-sync:view",
   DEVICE_SYNC_RUN: "device-sync:run",
   DEVICE_SYNC_MANAGE: "device-sync:manage",
+
+  /**
+   * The daily printer counter log.
+   *
+   * `log` fills in the sheet; `correct` changes what is already on it, which moves
+   * figures somebody may have reported; `manage` chooses the printers and the days.
+   */
+  PRINT_LOG_VIEW: "print-log:view",
+  PRINT_LOG_LOG: "print-log:log",
+  PRINT_LOG_CORRECT: "print-log:correct",
+  PRINT_LOG_MANAGE: "print-log:manage",
 
   DOWNTIME_READ: "downtime:read",
   DOWNTIME_WRITE: "downtime:write",

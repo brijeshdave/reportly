@@ -10,7 +10,7 @@
 // At +05:30 that meant every night between midnight and 05:30 was filed under
 // yesterday: a routine logged at 1am counted against the day before, and expired
 // five and a half hours early.
-import { TIMEZONE, todayIn } from "@reportly/shared";
+import { TIMEZONE, civilDay } from "@reportly/shared";
 
 import { getCompanySetting, getSystemSetting } from "@/core/settings/service.js";
 
@@ -30,6 +30,26 @@ export async function timezoneFor(companyId: string | null): Promise<string> {
 }
 
 /** Today's `YYYY-MM-DD`, where that company works. */
-export async function todayFor(companyId: string | null): Promise<string> {
-  return todayIn(await timezoneFor(companyId));
+export async function todayFor(companyId: string | null, now = new Date()): Promise<string> {
+  return civilDay(now, await timezoneFor(companyId));
+}
+
+/** The hour of the day, 0 to 23, somewhere in particular. */
+export function hourIn(timeZone: string, now: Date): number {
+  return Number(
+    new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hourCycle: "h23", timeZone }).format(now),
+  );
+}
+
+/** The last second of a day, as an instant. */
+export function endOfDayIn(day: string, timeZone: string): Date {
+  const asUtc = new Date(`${day}T23:59:59Z`);
+  // Swedish writes a date the ISO way, so the clock there reads straight back.
+  const there = new Intl.DateTimeFormat("sv-SE", {
+    dateStyle: "short",
+    timeStyle: "medium",
+    timeZone,
+  }).format(asUtc);
+  const offset = Date.parse(`${there.replace(" ", "T")}Z`) - asUtc.getTime();
+  return new Date(asUtc.getTime() - offset);
 }

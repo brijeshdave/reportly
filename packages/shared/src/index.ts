@@ -21,6 +21,7 @@ export * from "@/entities/queue.js";
 export * from "@/entities/part.js";
 export * from "@/entities/device.js";
 export * from "@/entities/device-sync.js";
+export * from "@/entities/print-log.js";
 export * from "@/entities/log.js";
 export * from "@/entities/message.js";
 export * from "@/entities/user.js";

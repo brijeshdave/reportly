@@ -358,7 +358,7 @@ export const returnPartSchema = z.object({
 });
 export type ReturnPart = z.infer<typeof returnPartSchema>;
 
-export const METER_SOURCES = ["install", "removal", "manual", "reset"] as const;
+export const METER_SOURCES = ["install", "removal", "manual", "reset", "daily"] as const;
 export type MeterSource = (typeof METER_SOURCES)[number];
 
 /**

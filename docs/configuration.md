@@ -615,6 +615,8 @@ Switching a feature off hides it from everyone at that company and deletes nothi
   read and edited.
 - **Snipe-IT sync** (`devices.sync`) — off by default. See
   [Snipe-IT sync](user/device-sync.md).
+- **Print log** (`devices.printLog`) — off by default. See
+  [Print log](user/print-log.md).
 
 ---
 

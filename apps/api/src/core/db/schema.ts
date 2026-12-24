@@ -3,6 +3,7 @@
 // path resolver — needs no cross-file imports). Grouped by domain: auth, org,
 // access, settings, audit. System rows (isSystem) are immutable/non-deletable but
 // clonable; that rule lives in the service layer (Step 5), not the DB.
+import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
   bigint,
@@ -20,6 +21,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 
@@ -2166,12 +2168,14 @@ export const deviceMeterReadings = pgTable(
     /** The number on the display. Never null: a reading nobody took is no row. */
     pages: integer("pages").notNull(),
     readAt: timestamp("read_at", { withTimezone: true }).notNull().defaultNow(),
-    /** 'install' | 'removal' | 'manual' | 'reset'. */
+    /** 'install' | 'removal' | 'manual' | 'reset' | 'daily'. */
     source: text("source").notNull(),
     /** The tour this reading was taken for, where it was taken at a swap. */
     placementId: uuid("placement_id").references(() => partPlacements.id, {
       onDelete: "cascade",
     }),
+    /** The day a daily reading stands for. Null on any other kind. */
+    logDay: date("log_day"),
     note: text("note"),
     readBy: text("read_by").references(() => users.id, { onDelete: "set null" }),
     ...timestamps,
@@ -2180,7 +2184,43 @@ export const deviceMeterReadings = pgTable(
     // The question asked on every install — "what did this printer last read?" —
     // so it is the index rather than an afterthought.
     index("device_meter_readings_device_idx").on(t.deviceId, t.readAt),
+    uniqueIndex("device_meter_readings_day_unique")
+      .on(t.deviceId, t.logDay)
+      .where(sql`${t.logDay} IS NOT NULL`),
   ],
+);
+
+/** The printers read every day. Taking one off the list leaves its readings alone. */
+export const printLogPrinters = pgTable(
+  "print_log_printers",
+  {
+    deviceId: uuid("device_id")
+      .primaryKey()
+      .references(() => devices.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    /** The first day a missing reading counts as missed. */
+    since: date("since").notNull(),
+    ...timestamps,
+  },
+  (t) => [index("print_log_printers_company_idx").on(t.companyId)],
+);
+
+/** Which days a daily log is expected on and when to chase it, one row per log. */
+export const dailyLogSettings = pgTable(
+  "daily_log_settings",
+  {
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    log: text("log").notNull(),
+    config: jsonb("config").notNull(),
+    /** The last day a reminder was decided, so it is only ever sent once. */
+    remindedOn: date("reminded_on"),
+    ...timestamps,
+  },
+  (t) => [primaryKey({ name: "daily_log_settings_pk", columns: [t.companyId, t.log] })],
 );
 
 /** One refill or repair. */

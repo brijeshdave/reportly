@@ -11,6 +11,10 @@ function pad(n: number): string {
 /** A date as DD-MM-YYYY. Null/invalid → "—", so a table cell never shows "NaN". */
 export function formatDate(value: string | number | Date | null | undefined): string {
   if (value === null || value === undefined || value === "") return "—";
+  // A plain day is that day everywhere. `new Date` reads it as midnight UTC, which is
+  // still the day before anywhere to the west.
+  const plain = typeof value === "string" ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(value) : null;
+  if (plain) return `${plain[3]}-${plain[2]}-${plain[1]}`;
   const d = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(d.getTime())) return "—";
   return `${pad(d.getDate())}-${pad(d.getMonth() + 1)}-${d.getFullYear()}`;

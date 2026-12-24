@@ -32,6 +32,7 @@ export const COMPANY_OWNED_PREFIXES = [
   "/consumables",
   "/departments",
   "/device-types",
+  "/print-log",
   "/device-sync",
   "/devices",
   "/downtime",

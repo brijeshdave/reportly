@@ -1152,6 +1152,15 @@ export const DEVICE_SYNC_FEATURE: SettingDef<typeof featureSwitchSchema> = {
   description: "Whether the device register is filled from Snipe-IT",
 };
 
+export const PRINT_LOG_FEATURE: SettingDef<typeof featureSwitchSchema> = {
+  namespace: "devices",
+  key: "printLog",
+  schema: featureSwitchSchema,
+  userOverridable: false,
+  companyOverridable: true,
+  description: "Whether printer page counters are recorded every day",
+};
+
 export const APPRAISAL_SETTINGS: SettingDef<typeof appraisalSettingsSchema> = {
   namespace: "reports",
   key: "appraisal",
@@ -1232,6 +1241,7 @@ export const ALL_SETTING_DEFS: readonly SettingDef[] = [
   PARTS_MODULE,
   DEVICE_ENTRY_FEATURE,
   DEVICE_SYNC_FEATURE,
+  PRINT_LOG_FEATURE,
   APPRAISAL_SETTINGS,
   REPORT_ENTRY_SETTINGS,
   POINTS_LOCK_SETTINGS,

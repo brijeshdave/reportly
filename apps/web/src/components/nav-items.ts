@@ -228,6 +228,12 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: RefreshCw,
         permission: PERMISSIONS.DEVICE_SYNC_VIEW,
       },
+      {
+        label: "Print log",
+        to: "/print-log",
+        icon: Printer,
+        permission: PERMISSIONS.PRINT_LOG_VIEW,
+      },
     ],
   },
   {

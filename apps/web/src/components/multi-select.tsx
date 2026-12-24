@@ -133,13 +133,16 @@ export function MultiSelect({
       if (option) toggle(option.value);
       return;
     }
-    if (event.key === "Escape") {
-      event.preventDefault();
-      setOpen(false);
-      search("");
-      setActive(-1);
-      buttonRef.current?.focus();
-    }
+  };
+
+  // On the whole list rather than the search box: clicking an option moves the focus
+  // onto it, and Escape has to go on working from there.
+  const onEscape = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    close();
+    setActive(-1);
+    buttonRef.current?.focus();
   };
 
   // Keep the active row in view; optional, and absent in jsdom.
@@ -182,6 +185,7 @@ export function MultiSelect({
               <div
                 role="listbox"
                 aria-multiselectable
+                onKeyDown={onEscape}
                 style={{
                   position: "fixed",
                   left: coords.left,

@@ -1,0 +1,87 @@
+// Author: Brijesh Dave <https://github.com/brijeshdave>
+// What the sheet works out as you type, and that a refusal loses nothing.
+import type { PrintSheet } from "@reportly/shared";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, expect, it, vi } from "vitest";
+
+import { PrintSheetTab } from "@/routes/print-log/print-sheet.js";
+import { ApiError } from "@/services/http.js";
+import { fetchPrintSheet, savePrintSheet } from "@/services/print-log.js";
+
+vi.mock("@/services/print-log.js", () => ({
+  fetchPrintSheet: vi.fn(),
+  savePrintSheet: vi.fn(),
+  removePrintReading: vi.fn(),
+}));
+vi.mock("@/components/can.js", () => ({ usePermission: () => true }));
+
+const row = (deviceId: string, name: string, previous: PrintSheet["rows"][0]["previous"]) => ({
+  deviceId,
+  name,
+  assetTag: null,
+  typeName: null,
+  locationName: null,
+  departmentName: null,
+  previous,
+  reading: null,
+});
+
+beforeEach(() => {
+  vi.mocked(savePrintSheet).mockReset();
+  vi.mocked(fetchPrintSheet).mockResolvedValue({
+    day: "2026-12-23",
+    today: "2026-12-23",
+    open: true,
+    rows: [row("a", "Laser", { pages: 1000, day: "2026-12-21" }), row("b", "Label", null)],
+  } as PrintSheet);
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <PrintSheetTab />
+    </QueryClientProvider>,
+  );
+});
+
+const type = async (name: string, value: string) =>
+  fireEvent.change(await screen.findByLabelText(`Counter for ${name}`), { target: { value } });
+
+it("works out the pages, and says when they cover more than a day", async () => {
+  await type("Laser", "1,250");
+  expect(screen.getByText("250")).toBeTruthy();
+  expect(screen.getByText("over 2 days")).toBeTruthy();
+  expect(screen.getByText("21-12-2026")).toBeTruthy();
+});
+
+it("offers a reset only once the counter has gone backwards", async () => {
+  await type("Laser", "1001");
+  expect(screen.queryByLabelText("Counter reset")).toBeNull();
+  await type("Laser", "12");
+  expect(screen.getByLabelText("Counter reset")).toBeTruthy();
+});
+
+it("sends only what was typed, and keeps it when the sheet is refused", async () => {
+  vi.mocked(savePrintSheet).mockRejectedValue(
+    new ApiError(
+      400,
+      {
+        error: {
+          code: "VALIDATION",
+          message: "Check the counters.",
+          fields: { a: "Lower than the last reading of 1,000." },
+        },
+      },
+      null,
+    ),
+  );
+  await type("Laser", "900");
+  fireEvent.click(screen.getByRole("button", { name: "Save 1 counter" }));
+  await waitFor(() =>
+    expect(savePrintSheet).toHaveBeenCalledWith("2026-12-23", {
+      entries: [{ deviceId: "a", pages: 900, reset: false, note: null }],
+    }),
+  );
+  expect(await screen.findByText(/Lower than the last reading/)).toBeTruthy();
+  expect((screen.getByLabelText("Counter for Laser") as HTMLInputElement).value).toBe("900");
+});

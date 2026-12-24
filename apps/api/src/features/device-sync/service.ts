@@ -20,7 +20,7 @@ import { logger } from "@/core/logger.js";
 import { notify } from "@/core/queue/notifications.js";
 import { openSecret, sealSecret } from "@/core/secret-box.js";
 import { isFeatureOn } from "@/core/settings/features.js";
-import { timezoneFor } from "@/core/timezone.js";
+import { hourIn, timezoneFor } from "@/core/timezone.js";
 import { planSync } from "@/features/device-sync/plan.js";
 import * as repo from "@/features/device-sync/repo.js";
 import {
@@ -285,9 +285,7 @@ export async function runDueSyncs(now = new Date()): Promise<{ ran: number }> {
     const { dailyHour } = configOf(row);
     if (dailyHour === null || !(await isFeatureOn("deviceSync", row.companyId))) continue;
     const timeZone = await timezoneFor(row.companyId);
-    const hour = Number(
-      new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hourCycle: "h23", timeZone }).format(now),
-    );
+    const hour = hourIn(timeZone, now);
     // At or after, so a server that was down at the hour still gets to it.
     if (hour < dailyHour) continue;
     const last = await repo.newestRun(row.companyId, { trigger: "schedule" });

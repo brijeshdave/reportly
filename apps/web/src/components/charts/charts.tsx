@@ -132,6 +132,47 @@ export function TrendChart({ data }: { data: ChartTrendPoint[] }) {
   );
 }
 
+/** One figure over time. No legend: the chart's title already names the only line. */
+export function SingleTrendChart({
+  data,
+  name,
+  labelOf,
+}: {
+  data: ChartPoint[];
+  name: string;
+  labelOf: (label: string) => string;
+}) {
+  const dark = isDark();
+  return (
+    <ResponsiveContainer width="100%" height="100%">
+      <LineChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
+        <CartesianGrid stroke={ink("grid", dark)} vertical={false} />
+        <XAxis dataKey="label" tickFormatter={labelOf} {...axisProps(dark)} minTickGap={24} />
+        <YAxis
+          allowDecimals={false}
+          tickFormatter={(value: number) => value.toLocaleString()}
+          {...axisProps(dark)}
+        />
+        <Tooltip
+          {...tooltipProps(dark)}
+          labelFormatter={(label) => labelOf(String(label))}
+          formatter={(value) => [Number(value).toLocaleString(), name]}
+        />
+        <Line
+          type="linear"
+          dataKey="value"
+          name={name}
+          stroke={seriesColor(0, dark)}
+          strokeWidth={2}
+          // A lone reading has no line to be on, and would otherwise not be drawn.
+          dot={data.length < 32 ? { r: 2.5 } : false}
+          activeDot={{ r: 4 }}
+        />
+      </LineChart>
+    </ResponsiveContainer>
+  );
+}
+
 /**
  * Magnitude by name, sorted, horizontal.
  *
