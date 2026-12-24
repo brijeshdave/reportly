@@ -19,6 +19,9 @@ describe("permissionsFor", () => {
     expect(admin.filter((p) => p.endsWith(":delete"))).toEqual(["comments:delete"]);
     expect(admin).not.toContain("backups:manage");
     expect(admin).not.toContain("debug:toggle");
+    expect(admin).not.toContain("features:manage");
+    // Nor does any job-shaped role: what a company gets is the superadmin's.
+    expect(AREA_ROLES.filter((r) => r.permissions.includes("features:manage"))).toEqual([]);
     expect(admin).toContain("users:update");
     expect(admin).toContain("settings:manage");
   });

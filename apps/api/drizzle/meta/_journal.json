@@ -267,6 +267,13 @@
       "when": 1786791600028,
       "tag": "0037_page_count_reports",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1786791600029,
+      "tag": "0038_features_permission",
+      "breakpoints": true
     }
   ]
 }

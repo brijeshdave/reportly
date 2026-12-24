@@ -35,7 +35,7 @@ function session(over: Partial<Session>): Session {
     permissions: [],
     passwordExpired: false,
     queueAdmin: "off",
-    modules: { parts: false },
+    modules: { parts: false, deviceEntry: true },
     plannedWork: false,
     systemRoles: true,
     twoFactor: { required: false, enrolled: false, deadline: null, overdue: false },

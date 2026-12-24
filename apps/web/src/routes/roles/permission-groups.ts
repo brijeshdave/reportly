@@ -71,6 +71,7 @@ const GROUP_DEFS: { id: string; label: string; resources: string[] }[] = [
       "tags",
       "device-types",
       "settings",
+      "features",
       "debug",
       "audit",
       "logs",

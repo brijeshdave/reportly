@@ -985,6 +985,13 @@ const settingsRoute = createRoute({
   },
 });
 
+const featuresRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: "/settings/features",
+  beforeLoad: requirePermission(PERMISSIONS.FEATURES_MANAGE),
+  component: lazyRouteComponent(() => import("@/routes/settings/features-page.js"), "FeaturesPage"),
+});
+
 const ssoRoute = createRoute({
   getParentRoute: () => authedRoute,
   path: "/settings/sso",
@@ -1163,6 +1170,7 @@ const routeTree = rootRoute.addChildren([
     reportConfigRoute,
     tagsRoute,
     settingsRoute,
+    featuresRoute,
     ssoRoute,
     logsRoute,
     backupsRoute,

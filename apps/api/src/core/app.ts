@@ -58,6 +58,7 @@ import { partsRoutes } from "@/features/parts/parts-routes.js";
 import { serviceRoutes } from "@/features/parts/service-routes.js";
 import { queuesRoutes } from "@/features/queues/routes.js";
 import { rolesRoutes } from "@/features/roles/routes.js";
+import { featureRoutes } from "@/features/settings/feature-routes.js";
 import { settingsRoutes } from "@/features/settings/routes.js";
 import { ssoRoutes } from "@/features/sso/routes.js";
 import { usersRoutes } from "@/features/users/routes.js";
@@ -197,6 +198,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(usersRoutes, { prefix: API_PREFIX });
   await app.register(avatarsRoutes, { prefix: API_PREFIX });
   await app.register(rolesRoutes, { prefix: API_PREFIX });
+  await app.register(featureRoutes, { prefix: API_PREFIX });
   await app.register(settingsRoutes, { prefix: API_PREFIX });
   await app.register(logsRoutes, { prefix: API_PREFIX });
   await app.register(debugRoutes, { prefix: API_PREFIX });

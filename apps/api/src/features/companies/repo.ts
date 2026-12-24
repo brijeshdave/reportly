@@ -62,6 +62,14 @@ export async function listCompanies(
   return { rows, total: counted[0]?.count ?? 0 };
 }
 
+/** Every company, by name — for the installation-wide screens only a superadmin opens. */
+export async function allCompanies(): Promise<{ id: string; name: string }[]> {
+  return db
+    .select({ id: companies.id, name: companies.name })
+    .from(companies)
+    .orderBy(companies.name);
+}
+
 export async function getCompanyById(id: string): Promise<CompanyRow | null> {
   const [row] = await db.select().from(companies).where(eq(companies.id, id));
   return row ?? null;

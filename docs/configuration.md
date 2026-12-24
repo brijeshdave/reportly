@@ -601,6 +601,21 @@ setting can only make it quieter — the same ceiling principle as the matrix.
 
 ---
 
+## Features (`Settings → Features`)
+
+Every optional feature, on or off for each company, on one screen. It needs
+`features:manage`, which only a superadmin holds: an administrator can adjust a
+feature's own rules but cannot decide whether the company has it.
+
+Switching a feature off hides it from everyone at that company and deletes nothing.
+
+- **Cartridges** — off by default.
+- **Manual device entry** (`devices.manualEntry`) — on by default. Off, nobody can
+  add a device by hand or import a spreadsheet of them; the register can still be
+  read and edited.
+
+---
+
 ## Cartridges (`parts.module`)
 
 An **optional module**, off by default and switched on per company.

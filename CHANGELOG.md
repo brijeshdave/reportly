@@ -6,6 +6,19 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Settings → Features.** Every optional feature, switched on or off per company on
+  one screen. It takes the new `features:manage`, which only a superadmin holds;
+  Cartridges moves here, and **Manual device entry** joins it so a company whose
+  register is kept elsewhere can stop devices being typed in.
+
+### Security
+
+- **An administrator could change another company's settings.** The company-settings
+  routes checked permission in the active company and then acted on whichever company
+  the address named. They now refuse a company the caller does not belong to.
+
 ### Changed
 
 - **The asset screens no longer assume a factory.** They spoke of "your plant, its

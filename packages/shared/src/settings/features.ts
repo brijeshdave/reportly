@@ -1,0 +1,77 @@
+// Author: Brijesh Dave <https://github.com/brijeshdave>
+// The one list of features a company can have switched on or off.
+//
+// The Features screen draws it, `/me` reports it, the sidebar hides by it and the
+// API refuses by it. A feature belongs here from the day it works, and not before:
+// a switch for something that does not exist is a promise the screen cannot keep.
+import { z } from "zod";
+
+import {
+  DEVICE_ENTRY_FEATURE,
+  PARTS_MODULE,
+  type SettingDef,
+  type partsModuleSchema,
+  type featureSwitchSchema,
+} from "@/settings/registry.js";
+
+export const FEATURE_IDS = ["parts", "deviceEntry"] as const;
+export type FeatureId = (typeof FEATURE_IDS)[number];
+export const featureIdSchema = z.enum(FEATURE_IDS);
+
+/** Every switch is a setting with an `enabled`, whatever else it configures. */
+type SwitchDef = SettingDef<typeof partsModuleSchema> | SettingDef<typeof featureSwitchSchema>;
+
+export interface FeatureSwitch {
+  id: FeatureId;
+  def: SwitchDef;
+  label: string;
+  description: string;
+  /** Sidebar entries that go away with it. */
+  nav: readonly string[];
+}
+
+export const FEATURE_SWITCHES: readonly FeatureSwitch[] = [
+  {
+    id: "parts",
+    def: PARTS_MODULE,
+    label: "Cartridges",
+    description:
+      "Track refillable and repairable parts as they cycle between the shelf, a machine and the workshop.",
+    nav: ["/cartridges", "/cartridges/setup"],
+  },
+  {
+    id: "deviceEntry",
+    def: DEVICE_ENTRY_FEATURE,
+    label: "Manual device entry",
+    description:
+      "Let people add devices by hand or from a spreadsheet. Off, the register can still be read and edited, but nothing new can be typed into it.",
+    nav: [],
+  },
+];
+
+/** The switch a setting carries, if it is one. */
+export function featureForSetting(namespace: string, key: string): FeatureSwitch | undefined {
+  return FEATURE_SWITCHES.find((f) => f.def.namespace === namespace && f.def.key === key);
+}
+
+export function featureById(id: FeatureId): FeatureSwitch {
+  return FEATURE_SWITCHES.find((f) => f.id === id)!;
+}
+
+/** Which features the active company has on. */
+export const featureStatesSchema = z.record(featureIdSchema, z.boolean());
+export type FeatureStates = z.infer<typeof featureStatesSchema>;
+
+export const companyFeaturesSchema = z.object({
+  companyId: z.string(),
+  companyName: z.string(),
+  features: featureStatesSchema,
+});
+export type CompanyFeatures = z.infer<typeof companyFeaturesSchema>;
+
+export const setFeatureSchema = z.object({ enabled: z.boolean() });
+
+/** Sidebar entries to leave out, given what the company has on. */
+export function hiddenNavFor(states: FeatureStates): string[] {
+  return FEATURE_SWITCHES.filter((f) => !states[f.id]).flatMap((f) => [...f.nav]);
+}

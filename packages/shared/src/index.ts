@@ -11,6 +11,7 @@ export * from "@/auth/permissions.js";
 export * from "@/auth/password.js";
 export * from "@/auth/sso.js";
 export * from "@/settings/registry.js";
+export * from "@/settings/features.js";
 export * from "@/settings/fields.js";
 export * from "@/entities/common.js";
 export * from "@/entities/audit.js";

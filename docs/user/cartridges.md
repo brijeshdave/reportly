@@ -22,7 +22,8 @@ different words.
 
 ## Switching it on
 
-**Companies → (pick one) → Modules → Switch on.** It needs `companies:update`.
+**Settings → Features → Cartridges → Switch on**, beside the company. Only a
+superadmin can (`features:manage`).
 
 Two things are decided here:
 

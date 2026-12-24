@@ -8,7 +8,6 @@ import { z } from "zod";
 
 import {
   ERROR_CODES,
-  PARTS_MODULE,
   PLANNED_WORK,
   SYSTEM_ROLES_SETTING,
   locationSchema,
@@ -20,6 +19,7 @@ import {
 import { db } from "@/core/db/index.js";
 import { env } from "@/core/env.js";
 import { colleaguesOf } from "@/features/departments/repo.js";
+import { featureStates } from "@/core/settings/features.js";
 import { getEffectiveSetting, getSystemSetting } from "@/core/settings/service.js";
 import { AppError } from "@/core/errors.js";
 import { companies, groupUsers, groups, userCompanies, users } from "@/core/db/schema.js";
@@ -164,9 +164,7 @@ export async function meRoutes(app: FastifyInstance): Promise<void> {
       // registry rather than by calling the feature: `features/me` importing
       // `features/parts` would make the module unremovable, which is the whole
       // thing the isolation guard is there to prevent.
-      const parts = ctx.companyId
-        ? await getEffectiveSetting(PARTS_MODULE, { companyId: ctx.companyId })
-        : null;
+      const modules = await featureStates(ctx.companyId);
 
       // Whether this company still files a second kind of entry beside a
       // breakdown. Not a permission and not a module — just what the form offers,
@@ -199,7 +197,7 @@ export async function meRoutes(app: FastifyInstance): Promise<void> {
         // Not a permission and not an install-wide switch: whether this company
         // does this work at all. Off, and the word should not appear in their
         // sidebar however their grants read.
-        modules: { parts: parts?.enabled ?? false },
+        modules,
         plannedWork: plannedWork?.enabled ?? false,
         systemRoles: systemRoles.enabled,
         // What the banner counts down, and what sends somebody to the setup screen

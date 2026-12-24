@@ -57,10 +57,12 @@ An **optional module** is a feature a company can switch off — cartridges is t
 first, and the pattern is meant to be copied. Four pieces, and the last one is
 what makes it a module rather than a feature with a hidden menu:
 
-1. **A company-overridable setting.** A `SettingDef` in the shared registry with
-   `companyOverridable: true`. Companies → Modules reads and writes it through
-   `/companies/:id/settings`, which takes `companies:update` — administering a
-   company should not require the keys to the server's password policy.
+1. **A company-overridable setting with an `enabled`, listed in
+   `FEATURE_SWITCHES`** (`packages/shared/src/settings/features.ts`). That one list
+   draws Settings → Features, fills `modules` on `/me` and hides the sidebar
+   entries. Switching takes `features:manage`, which only a superadmin holds, and
+   the ordinary settings routes refuse to flip a switch without it. A module's own
+   rules stay on `companies:update`.
 2. **`requireModule()` in every route**, resolving the company id. It throws
    **404, not 403**: "you may not" tells somebody the feature is there and they
    need a grant, which sends them to their administrator asking for the wrong

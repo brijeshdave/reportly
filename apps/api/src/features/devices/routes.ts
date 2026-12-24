@@ -18,6 +18,7 @@ import { z } from "zod";
 import { recordAudit } from "@/core/audit.js";
 import { trackChanges } from "@/core/history.js";
 import { AppError } from "@/core/errors.js";
+import { isFeatureOn } from "@/core/settings/features.js";
 import { sendXlsx } from "@/core/spreadsheet/http.js";
 import * as devices from "@/features/devices/service.js";
 import {
@@ -35,6 +36,21 @@ function activeCompany(companyId: string | null): string {
     throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, "Pick a company first (X-Company-Id)");
   }
   return companyId;
+}
+
+/**
+ * Adding by hand is a feature a company can have off, when its register is kept
+ * somewhere else. A 403 that says so, not the module 404: the register is still
+ * there and still editable, and "not found" on the way to adding to it would read
+ * as a fault.
+ */
+async function requireDeviceEntry(companyId: string): Promise<void> {
+  if (await isFeatureOn("deviceEntry", companyId)) return;
+  throw new AppError(
+    403,
+    ERROR_CODES.FORBIDDEN,
+    "Adding devices by hand is switched off for this company",
+  );
 }
 
 export async function devicesRoutes(fastify: FastifyInstance): Promise<void> {
@@ -78,6 +94,7 @@ export async function devicesRoutes(fastify: FastifyInstance): Promise<void> {
     },
     async (request, reply) => {
       const companyId = activeCompany(request.ctx!.companyId);
+      await requireDeviceEntry(companyId);
       const device = await devices.createDevice(companyId, request.body, request.ctx!);
       await recordAudit(request, request.ctx!, { action: "device.create", after: device });
       reply.status(201);
@@ -214,6 +231,7 @@ export async function devicesRoutes(fastify: FastifyInstance): Promise<void> {
     },
     async (request) => {
       const companyId = activeCompany(request.ctx!.companyId);
+      await requireDeviceEntry(companyId);
       const part = await request.file();
       if (!part) {
         throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, "Attach a .xlsx or .csv file");

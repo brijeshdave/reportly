@@ -23,6 +23,8 @@ import { fetchCompanySettings, saveCompanySetting } from "@/services/settings.js
 export function ModulesTab({ companyId }: { companyId: string }) {
   const queryClient = useQueryClient();
   const canUpdate = usePermission(PERMISSIONS.COMPANIES_UPDATE);
+  // Whether the module exists here is a superadmin's; its rules are the company's.
+  const canSwitch = usePermission(PERMISSIONS.FEATURES_MANAGE);
 
   const settings = useQuery({
     queryKey: ["companies", companyId, "settings"],
@@ -64,7 +66,7 @@ export function ModulesTab({ companyId }: { companyId: string }) {
         <Button
           size="sm"
           variant={parts.enabled ? "secondary" : "primary"}
-          disabled={!canUpdate || save.isPending}
+          disabled={!canUpdate || !canSwitch || save.isPending}
           onClick={() => save.mutate({ ...parts, enabled: !parts.enabled })}
         >
           {parts.enabled ? "Switch off" : "Switch on"}

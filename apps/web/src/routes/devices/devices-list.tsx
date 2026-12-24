@@ -204,18 +204,22 @@ export function DevicesListPage() {
               <Download className="h-4 w-4" />
               Export
             </Button>
-            <Can permission={PERMISSIONS.DEVICES_IMPORT}>
-              <Button variant="secondary" size="sm" onClick={() => setImporting(true)}>
-                <Upload className="h-4 w-4" />
-                Import
-              </Button>
-            </Can>
-            <Can permission={PERMISSIONS.DEVICES_CREATE}>
-              <Button size="sm" onClick={() => void navigate({ to: "/devices/new" })}>
-                <Plus className="h-4 w-4" />
-                New device
-              </Button>
-            </Can>
+            {session.modules.deviceEntry ? (
+              <>
+                <Can permission={PERMISSIONS.DEVICES_IMPORT}>
+                  <Button variant="secondary" size="sm" onClick={() => setImporting(true)}>
+                    <Upload className="h-4 w-4" />
+                    Import
+                  </Button>
+                </Can>
+                <Can permission={PERMISSIONS.DEVICES_CREATE}>
+                  <Button size="sm" onClick={() => void navigate({ to: "/devices/new" })}>
+                    <Plus className="h-4 w-4" />
+                    New device
+                  </Button>
+                </Can>
+              </>
+            ) : null}
           </div>
         }
       />

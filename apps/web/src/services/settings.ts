@@ -3,6 +3,8 @@
 // read from `/settings/me`, which needs only a session — a brand-new user with no
 // groups can still load their theme.
 import {
+  type CompanyFeatures,
+  type FeatureId,
   TABLE_DEFAULTS,
   UI_THEME,
   type PasswordRules,
@@ -183,6 +185,19 @@ export async function saveCompanySetting(
   value: unknown,
 ): Promise<SettingRecord> {
   return http.put<SettingRecord>(`/companies/${companyId}/settings/${namespace}/${key}`, { value });
+}
+
+/** Every company with its feature switches. Needs features:manage. */
+export function fetchFeatures(): Promise<CompanyFeatures[]> {
+  return http.get<CompanyFeatures[]>("/features");
+}
+
+export function setFeature(
+  companyId: string,
+  featureId: FeatureId,
+  enabled: boolean,
+): Promise<CompanyFeatures> {
+  return http.put<CompanyFeatures>(`/companies/${companyId}/features/${featureId}`, { enabled });
 }
 
 /** Write a system-wide setting. Needs settings:manage. */

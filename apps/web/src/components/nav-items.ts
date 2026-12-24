@@ -39,6 +39,7 @@ import {
   Sun,
   SlidersHorizontal,
   Tags,
+  ToggleRight,
   TrendingUp,
   Trophy,
   Users,
@@ -293,6 +294,12 @@ export const NAV_GROUPS: NavGroup[] = [
       // catalogues you may not touch to reach the one you own.
       { label: "Tags", to: "/tags", icon: Tags, permission: PERMISSIONS.TAGS_MANAGE },
       { label: "Settings", to: "/settings", icon: Settings, permission: PERMISSIONS.SETTINGS_READ },
+      {
+        label: "Features",
+        to: "/settings/features",
+        icon: ToggleRight,
+        permission: PERMISSIONS.FEATURES_MANAGE,
+      },
       {
         label: "Single sign-on",
         to: "/settings/sso",

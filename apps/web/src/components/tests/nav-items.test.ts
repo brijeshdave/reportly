@@ -118,6 +118,7 @@ describe("visibleNavGroups", () => {
       "JournalEntry setup",
       "Tags",
       "Settings",
+      "Features",
       "Single sign-on",
       "Logs",
       "Messages",

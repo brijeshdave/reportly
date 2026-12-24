@@ -2,7 +2,7 @@
 // Authenticated layout: a white grouped sidebar with a pill active state, a topbar
 // with greeting / company switcher / user menu, and a full-width main area. Sidebar
 // and main scroll independently; on phones the sidebar becomes a drawer.
-import { THEME_MODES, formatDate, type ThemeMode } from "@reportly/shared";
+import { THEME_MODES, formatDate, hiddenNavFor, type ThemeMode } from "@reportly/shared";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
 import {
@@ -126,10 +126,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
     // The server decides whether Queues exists at all, and the company decides
     // whether it refills cartridges; the permission decides who sees either. All
     // of them have to agree, or the sidebar offers a link that leads nowhere.
-    [
-      ...(session.queueAdmin === "off" ? ["/queues"] : []),
-      ...(session.modules.parts ? [] : ["/cartridges", "/cartridges/setup"]),
-    ],
+    [...(session.queueAdmin === "off" ? ["/queues"] : []), ...hiddenNavFor(session.modules)],
   );
   // Resolve the single active item across all groups, so a child route
   // (/settings/sso) never also lights up its parent (/settings).

@@ -409,6 +409,13 @@ export const PERMISSIONS = {
   SETTINGS_READ: "settings:read",
   SETTINGS_MANAGE: "settings:manage",
 
+  /**
+   * Switch a whole feature on or off for a company. Superadmin only, and separate
+   * from `settings:manage` and `companies:update` because both of those are an
+   * administrator's: what the installation offers is decided above them.
+   */
+  FEATURES_MANAGE: "features:manage",
+
   // Turning on verbose debugging raises log volume, so it is admin-only.
   DEBUG_TOGGLE: "debug:toggle",
 

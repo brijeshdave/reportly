@@ -79,12 +79,15 @@ describe("company settings", () => {
   it("tells the session which modules the active company uses", async () => {
     // What the sidebar reads. Without this the nav would offer a link whose every
     // request 404s, which is the same mistake the queues entry already avoids.
-    expect((await inject("GET", "/me")).json().modules).toEqual({ parts: false });
+    expect((await inject("GET", "/me")).json().modules).toEqual({
+      parts: false,
+      deviceEntry: true,
+    });
 
     await inject("PUT", `/companies/${DEMO_COMPANY_ID}/settings/parts/module`, {
       value: { enabled: true, failureWindowDays: 14 },
     });
-    expect((await inject("GET", "/me")).json().modules).toEqual({ parts: true });
+    expect((await inject("GET", "/me")).json().modules).toEqual({ parts: true, deviceEntry: true });
   });
 
   it("refuses a setting that is not a company's to answer", async () => {

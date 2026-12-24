@@ -7,17 +7,20 @@ import {
   PASSWORD_POLICY,
   PASSWORD_RESET,
   PERMISSIONS,
+  can,
+  featureForSetting,
   findSettingDef,
   passwordRulesSchema,
   type SettingDef,
 } from "@reportly/shared";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 
 import { recordAudit } from "@/core/audit.js";
 import { env } from "@/core/env.js";
 import { trackChanges } from "@/core/history.js";
+import { hasCompanyAccess } from "@/core/auth/context.js";
 import { reloadAuth } from "@/core/auth/auth.js";
 import { reloadDebugConfig } from "@/core/debug/service.js";
 import { AppError } from "@/core/errors.js";
@@ -67,6 +70,45 @@ function requireDef(namespace: string, key: string): SettingDef {
   const def = findSettingDef(namespace, key);
   if (!def) throw new AppError(404, ERROR_CODES.NOT_FOUND, `Unknown setting ${namespace}.${key}`);
   return def;
+}
+
+/**
+ * The company in the path has to be one the caller belongs to.
+ *
+ * The permission guard answers for the ACTIVE company, which is a header; without
+ * this, an administrator of one company could name another in the address and
+ * change its settings.
+ */
+async function requireNamedCompany(request: FastifyRequest): Promise<void> {
+  const { companyId } = request.params as { companyId: string };
+  if (!(await hasCompanyAccess(request.authUserId!, companyId))) {
+    throw new AppError(403, ERROR_CODES.FORBIDDEN, "No access to this company");
+  }
+}
+
+/**
+ * Turning a feature on or off takes `features:manage`, whichever door it comes
+ * through. The rest of the same setting — a module's own rules — keeps the
+ * permission its route already asks for.
+ */
+function assertMaySwitch(
+  request: FastifyRequest,
+  def: SettingDef,
+  before: unknown,
+  next: unknown,
+): void {
+  if (!featureForSetting(def.namespace, def.key)) return;
+  const parsed = def.schema.safeParse(next);
+  if (!parsed.success) return; // the write below refuses it with the reasons
+  const was = (before as { enabled: boolean }).enabled;
+  const willBe = (parsed.data as { enabled: boolean }).enabled;
+  if (was !== willBe && !can(request.ctx!, PERMISSIONS.FEATURES_MANAGE)) {
+    throw new AppError(
+      403,
+      ERROR_CODES.FORBIDDEN,
+      "Only a superadmin can switch a feature on or off",
+    );
+  }
 }
 
 export async function settingsRoutes(fastify: FastifyInstance): Promise<void> {
@@ -186,6 +228,7 @@ export async function settingsRoutes(fastify: FastifyInstance): Promise<void> {
     async (request) => {
       const def = requireDef(request.params.namespace, request.params.key);
       const before = await getSystemSetting(def);
+      assertMaySwitch(request, def, before, request.body.value);
       const value = await setSystemSetting(def, request.body.value);
       // Auth behaviour is baked into the better-auth instance and logging config is
       // an in-memory snapshot — refresh them so changes apply without a restart.
@@ -229,7 +272,7 @@ export async function settingsRoutes(fastify: FastifyInstance): Promise<void> {
   app.get(
     "/companies/:companyId/settings",
     {
-      preHandler: guard(PERMISSIONS.COMPANIES_READ),
+      preHandler: [...guard(PERMISSIONS.COMPANIES_READ), requireNamedCompany],
       schema: {
         tags: ["Settings"],
         summary: "A company's effective values for the settings it may override",
@@ -252,7 +295,7 @@ export async function settingsRoutes(fastify: FastifyInstance): Promise<void> {
   app.put(
     "/companies/:companyId/settings/:namespace/:key",
     {
-      preHandler: guard(PERMISSIONS.COMPANIES_UPDATE),
+      preHandler: [...guard(PERMISSIONS.COMPANIES_UPDATE), requireNamedCompany],
       schema: {
         tags: ["Settings"],
         summary: "Set a company's value for a company-overridable setting",
@@ -275,6 +318,7 @@ export async function settingsRoutes(fastify: FastifyInstance): Promise<void> {
         );
       }
       const before = await getCompanySettingOrDefault(def, request.params.companyId);
+      assertMaySwitch(request, def, before, request.body.value);
       const value = await setCompanySetting(def, request.params.companyId, request.body.value);
       await recordAudit(request, request.ctx!, {
         action: "company.setting.update",

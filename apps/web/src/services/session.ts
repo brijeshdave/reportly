@@ -1,7 +1,7 @@
 // Author: Brijesh Dave <https://github.com/brijeshdave>
 // Session service: who the caller is, what they may do, and which companies they
 // can act in. `/me` is the single source for permissions — the UI never infers them.
-import type { Permission, QueueAdminMode } from "@reportly/shared";
+import type { FeatureStates, Permission, QueueAdminMode } from "@reportly/shared";
 
 import { http } from "@/services/http.js";
 
@@ -61,7 +61,7 @@ export interface Session {
    * Keyed rather than flat, because the next optional module gets a key here and
    * changes nothing else.
    */
-  modules: { parts: boolean };
+  modules: FeatureStates;
   /**
    * Whether this company still offers a second kind of entry beside a breakdown.
    *

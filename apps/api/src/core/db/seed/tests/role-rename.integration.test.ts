@@ -167,6 +167,7 @@ describe("three-tier area roles", () => {
     expect([...admin].filter((p) => p.endsWith(":delete"))).toEqual(["comments:delete"]);
     expect(admin.has(PERMISSIONS.BACKUPS_MANAGE)).toBe(false);
     expect(admin.has(PERMISSIONS.DEBUG_TOGGLE)).toBe(false);
+    expect(admin.has(PERMISSIONS.FEATURES_MANAGE)).toBe(false);
     // Everything else it is: an administrator is not a lesser role, it is one
     // without the irreversible verbs.
     const missing = superadmin.filter(
@@ -174,7 +175,8 @@ describe("three-tier area roles", () => {
         !admin.has(p) &&
         !p.endsWith(":delete") &&
         p !== PERMISSIONS.BACKUPS_MANAGE &&
-        p !== PERMISSIONS.DEBUG_TOGGLE,
+        p !== PERMISSIONS.DEBUG_TOGGLE &&
+        p !== PERMISSIONS.FEATURES_MANAGE,
     );
     expect(missing).toEqual([]);
   });

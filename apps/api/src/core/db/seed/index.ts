@@ -73,6 +73,8 @@ const canDelete = (permission: Permission): boolean =>
 const NEVER_BELOW_SUPERADMIN: readonly Permission[] = [
   PERMISSIONS.BACKUPS_MANAGE,
   PERMISSIONS.DEBUG_TOGGLE,
+  // What the installation offers at all, decided above whoever administers it.
+  PERMISSIONS.FEATURES_MANAGE,
 ];
 
 // System roles and the permissions they grant, as a ladder over the whole system:

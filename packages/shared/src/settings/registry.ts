@@ -216,6 +216,9 @@ export const partsModuleSchema = z.object({
 
 export type PartsModuleSettings = z.infer<typeof partsModuleSchema>;
 
+/** A feature with nothing to configure beyond whether it is there. */
+export const featureSwitchSchema = z.object({ enabled: z.boolean().default(false) });
+
 // --- reports / appraisal ---
 export const appraisalSettingsSchema = z.object({
   /**
@@ -1123,6 +1126,23 @@ export const PARTS_MODULE: SettingDef<typeof partsModuleSchema> = {
     "Cartridge tracking: whether this company uses it, and how soon a failed part reverses its points",
 };
 
+/**
+ * On by default, unlike every other switch: typing a device in is how the register
+ * has always been filled, and an upgrade must not take that away.
+ */
+export const deviceEntrySchema = featureSwitchSchema.extend({
+  enabled: z.boolean().default(true),
+});
+
+export const DEVICE_ENTRY_FEATURE: SettingDef<typeof deviceEntrySchema> = {
+  namespace: "devices",
+  key: "manualEntry",
+  schema: deviceEntrySchema,
+  userOverridable: false,
+  companyOverridable: true,
+  description: "Whether devices may be added by hand or from a spreadsheet",
+};
+
 export const APPRAISAL_SETTINGS: SettingDef<typeof appraisalSettingsSchema> = {
   namespace: "reports",
   key: "appraisal",
@@ -1201,6 +1221,7 @@ export const ALL_SETTING_DEFS: readonly SettingDef[] = [
   NOTIFICATION_LANE_OVERRIDES,
   NOTIFICATION_MATRIX,
   PARTS_MODULE,
+  DEVICE_ENTRY_FEATURE,
   APPRAISAL_SETTINGS,
   REPORT_ENTRY_SETTINGS,
   POINTS_LOCK_SETTINGS,
