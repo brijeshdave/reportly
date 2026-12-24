@@ -46,7 +46,7 @@ coverage
 # such as apps/api/src/features/logs.
 /logs
 apps/api/logs
-apps/api/.tmp-logs
+apps/api/.tmp-logs*
 
 # Attachments written by the local storage backend. Anchored for the same reason:
 # there is a src/features/attachments that must stay tracked.

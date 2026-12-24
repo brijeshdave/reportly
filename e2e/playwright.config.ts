@@ -17,6 +17,8 @@ import { defineConfig, devices } from "@playwright/test";
 import {
   E2E_API_PORT,
   E2E_API_URL,
+  E2E_OUTPUT_DIR,
+  E2E_STORAGE_STATE,
   E2E_WEB_PORT,
   E2E_WEB_URL,
   apiEnv,
@@ -28,6 +30,7 @@ const BASE_URL = process.env.BASE_URL ?? E2E_WEB_URL;
 
 export default defineConfig({
   testDir: "./tests",
+  outputDir: E2E_OUTPUT_DIR,
   // A shared login runs first and writes storage state the other specs reuse.
   globalSetup: "./global-setup.ts",
   // These mutate shared server state (companies, settings), so they run serially.
@@ -44,7 +47,7 @@ export default defineConfig({
     screenshot: "only-on-failure",
     // Most specs start already signed in as the superadmin (saved by global
     // setup). Specs that need a clean session override this per-file.
-    storageState: "./.auth/superadmin.json",
+    storageState: E2E_STORAGE_STATE,
   },
   // The API builds its databases as the first half of its own start command: it
   // cannot boot against a database that does not exist, and globalSetup is not

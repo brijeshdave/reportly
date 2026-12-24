@@ -6,7 +6,13 @@ import { fileURLToPath } from "node:url";
 
 import { defineConfig } from "vitest/config";
 
-import { TEST_DATABASE_URL, TEST_LOG_DATABASE_URL, TEST_REDIS_URL } from "./test/config.js";
+import {
+  TEST_DATABASE_URL,
+  TEST_LOG_DATABASE_URL,
+  TEST_LOG_DIR,
+  TEST_REDIS_URL,
+  TEST_UPLOAD_DIR,
+} from "./test/config.js";
 
 const src = fileURLToPath(new URL("./src", import.meta.url));
 
@@ -25,7 +31,8 @@ export default defineConfig({
       LOG_DATABASE_URL: TEST_LOG_DATABASE_URL,
       REDIS_URL: TEST_REDIS_URL,
       BETTER_AUTH_SECRET: "integration-test-secret-abcdef",
-      LOG_DIR: "./.tmp-logs",
+      LOG_DIR: TEST_LOG_DIR,
+      ...(TEST_UPLOAD_DIR ? { STORAGE_LOCAL_DIR: TEST_UPLOAD_DIR } : {}),
       // Suites create members through the public sign-up endpoint, so the feature
       // must be on here even though it ships off by default.
       ALLOW_REGISTRATION: "true",

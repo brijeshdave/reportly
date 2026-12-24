@@ -11,19 +11,35 @@
 // `pnpm test:e2e` can run at the same time without truncating each other's rows.
 const base = process.env.E2E_PG_BASE ?? "postgres://reportly:reportly@localhost:5432";
 
-export const E2E_APP_DB = "reportly_e2e";
-export const E2E_LOG_DB = "reportly_e2e_logs";
+/**
+ * Set to run slices of the suite side by side, each on a whole stack of its own:
+ * `E2E_SHARD=1 playwright test --shard=1/2`. Specs change shared settings, so two
+ * slices on one stack would switch features off under each other.
+ */
+const shard = Number(process.env.E2E_SHARD ?? 0);
+if (!Number.isInteger(shard) || shard < 0 || shard > 3) {
+  throw new Error("E2E_SHARD must be a whole number from 1 to 3");
+}
+const suffix = shard ? `_s${shard}` : "";
+
+export const E2E_APP_DB = `reportly_e2e${suffix}`;
+export const E2E_LOG_DB = `reportly_e2e_logs${suffix}`;
+
+/** The saved superadmin session, and where failures are written. */
+export const E2E_STORAGE_STATE = `./.auth/superadmin${suffix}.json`;
+export const E2E_OUTPUT_DIR = `./test-results${suffix && `/shard${shard}`}`;
 
 export const ADMIN_URL = `${base}/postgres`;
 export const E2E_DATABASE_URL = `${base}/${E2E_APP_DB}`;
 export const E2E_LOG_DATABASE_URL = `${base}/${E2E_LOG_DB}`;
 
 /** Redis db 0 is dev, 1 is the integration suite; 2 is ours. */
-export const E2E_REDIS_URL = process.env.E2E_REDIS_URL ?? "redis://localhost:6379/2";
+export const E2E_REDIS_URL =
+  process.env.E2E_REDIS_URL ?? `redis://localhost:6379/${shard ? 2 + shard : 2}`;
 
 /** Ports of our own, so a running `pnpm dev` is left alone. */
-export const E2E_API_PORT = Number(process.env.E2E_API_PORT ?? 3100);
-export const E2E_WEB_PORT = Number(process.env.E2E_WEB_PORT ?? 5174);
+export const E2E_API_PORT = Number(process.env.E2E_API_PORT ?? 3100 + shard);
+export const E2E_WEB_PORT = Number(process.env.E2E_WEB_PORT ?? 5174 + shard);
 
 export const E2E_API_URL = `http://localhost:${E2E_API_PORT}`;
 export const E2E_WEB_URL = `http://localhost:${E2E_WEB_PORT}`;

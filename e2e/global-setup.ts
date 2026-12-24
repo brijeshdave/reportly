@@ -13,11 +13,11 @@ import { fileURLToPath } from "node:url";
 
 import { chromium, type FullConfig } from "@playwright/test";
 
-import { E2E_PASSWORD, E2E_WEB_URL, isExternalStack } from "./config.js";
+import { E2E_PASSWORD, E2E_STORAGE_STATE, E2E_WEB_URL, isExternalStack } from "./config.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const AUTH_DIR = join(here, ".auth");
-export const SUPERADMIN_STATE = join(AUTH_DIR, "superadmin.json");
+export const SUPERADMIN_STATE = join(here, E2E_STORAGE_STATE);
 export const CREDS_FILE = join(AUTH_DIR, "creds.json");
 
 const SUPERADMIN_EMAIL = process.env.SUPERADMIN_EMAIL ?? "admin@reportly.local";
