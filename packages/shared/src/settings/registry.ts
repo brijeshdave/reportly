@@ -1143,6 +1143,15 @@ export const DEVICE_ENTRY_FEATURE: SettingDef<typeof deviceEntrySchema> = {
   description: "Whether devices may be added by hand or from a spreadsheet",
 };
 
+export const DEVICE_SYNC_FEATURE: SettingDef<typeof featureSwitchSchema> = {
+  namespace: "devices",
+  key: "sync",
+  schema: featureSwitchSchema,
+  userOverridable: false,
+  companyOverridable: true,
+  description: "Whether the device register is filled from Snipe-IT",
+};
+
 export const APPRAISAL_SETTINGS: SettingDef<typeof appraisalSettingsSchema> = {
   namespace: "reports",
   key: "appraisal",
@@ -1222,6 +1231,7 @@ export const ALL_SETTING_DEFS: readonly SettingDef[] = [
   NOTIFICATION_MATRIX,
   PARTS_MODULE,
   DEVICE_ENTRY_FEATURE,
+  DEVICE_SYNC_FEATURE,
   APPRAISAL_SETTINGS,
   REPORT_ENTRY_SETTINGS,
   POINTS_LOCK_SETTINGS,

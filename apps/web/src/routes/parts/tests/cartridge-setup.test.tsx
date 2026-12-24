@@ -98,7 +98,7 @@ function session(): Session {
     permissions: [PERMISSIONS.PARTS_READ, PERMISSIONS.PARTS_CONFIGURE] as Session["permissions"],
     passwordExpired: false,
     queueAdmin: "off",
-    modules: { parts: true, deviceEntry: true },
+    modules: { parts: true, deviceEntry: true, deviceSync: false },
     plannedWork: false,
     systemRoles: true,
     twoFactor: { required: false, enrolled: false, deadline: null, overdue: false },

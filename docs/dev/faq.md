@@ -79,6 +79,21 @@ Reach the rest of the app through `core/` only. Cartridges writes to the shared
 point ledger and reads the device register, and both are tables in `core/db`
 touched through its own repos — never another feature's service.
 
+### Why does the Snipe-IT sync not match on serial numbers?
+
+Because a register can hold one serial on two machines, and the first one it was
+built for did, sixty-four times over. Matching on it would merge a switch with an
+access point. The asset tag is unique per company here, so that pairs a device the
+first time, and Snipe-IT's own id is remembered from then on.
+
+A run stores every field's value before and after, so an applied run is its own
+backup. Undoing one touches only fields still holding what the sync wrote.
+
+The API token is sealed with a key derived from `BETTER_AUTH_SECRET` (`core/secret-box.ts`),
+so a database dump does not carry a usable one. Changing that secret means pasting
+the token again. Not covered: deletions in Snipe-IT never delete here, and nothing is
+ever written back.
+
 ### Why can I not just import the schema in both places?
 
 You can — from `@reportly/shared`. What you must not do is _re-declare_ it. A

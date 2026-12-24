@@ -1,0 +1,286 @@
+// Author: Brijesh Dave <https://github.com/brijeshdave>
+// What a sync would do, worked out without doing any of it.
+//
+// Pure: assets and devices in, a list of changes out. The preview shows this list
+// and applying carries out this list, so the two cannot disagree.
+import {
+  SYNC_TARGETS,
+  type DeviceSyncConfig,
+  type SyncAlias,
+  type SyncChange,
+  type SyncCounts,
+  type SyncItem,
+  type SyncLookup,
+  type SyncTarget,
+} from "@reportly/shared";
+
+import type { SnipeAsset } from "@/features/device-sync/snipe-client.js";
+
+export interface PlanDevice {
+  id: string;
+  name: string;
+  identifier: string | null;
+  assetTag: string | null;
+  typeId: string | null;
+  locationId: string | null;
+  departmentId: string | null;
+  status: string;
+  /** Snipe-IT's id, once the two have been matched. */
+  externalId: number | null;
+}
+
+export interface Named {
+  id: string;
+  name: string;
+}
+
+export interface PlanLookups {
+  /** A type belongs to a department, so its name alone may not settle it. */
+  types: (Named & { departmentId: string })[];
+  locations: Named[];
+  departments: Named[];
+}
+
+type PlanConfig = Pick<
+  DeviceSyncConfig,
+  "fieldMap" | "companies" | "categories" | "createNew" | "missing"
+> & { aliases: SyncAlias[] };
+
+const norm = (value: string): string => value.trim().replace(/\s+/g, " ").toLowerCase();
+
+const LOOKUP_WORDS: Record<SyncLookup, string> = {
+  typeId: "type",
+  locationId: "site",
+  departmentId: "department",
+};
+
+/** Snipe-IT's four status types come down to "in use here" or not. */
+function statusFrom(value: string): string | null {
+  const type = norm(value);
+  if (!type) return null;
+  return type === "archived" || type === "undeployable" ? "inactive" : "active";
+}
+
+export function planSync(
+  assets: SnipeAsset[],
+  devices: PlanDevice[],
+  lookups: PlanLookups,
+  config: PlanConfig,
+): { items: SyncItem[]; counts: SyncCounts } {
+  const items: SyncItem[] = [];
+  let unchanged = 0;
+
+  const labels = new Map<string, string>(
+    [...lookups.types, ...lookups.locations, ...lookups.departments].map((r) => [r.id, r.name]),
+  );
+  const aliases = new Map(
+    config.aliases
+      .filter((a) => labels.has(a.targetId))
+      .map((a) => [`${a.target}:${norm(a.externalName)}`, a.targetId]),
+  );
+  const byExternal = new Map(
+    devices.filter((d) => d.externalId !== null).map((d) => [d.externalId!, d]),
+  );
+  const byTag = new Map(devices.filter((d) => d.assetTag).map((d) => [norm(d.assetTag!), d]));
+
+  const wantCompany = new Set(config.companies.map(norm));
+  const wantCategory = new Set(config.categories.map(norm));
+  const inScope = assets.filter(
+    (a) =>
+      (wantCompany.size === 0 || wantCompany.has(norm(a.fields.company ?? ""))) &&
+      (wantCategory.size === 0 || wantCategory.has(norm(a.fields.category ?? ""))),
+  );
+
+  // Two assets sharing a tag cannot both be the device with that tag.
+  const tagCount = new Map<string, number>();
+  for (const asset of inScope) {
+    const tag = norm(asset.fields.asset_tag ?? "");
+    if (tag) tagCount.set(tag, (tagCount.get(tag) ?? 0) + 1);
+  }
+
+  const resolve = (
+    target: SyncLookup,
+    name: string,
+    departmentId: string | null,
+  ): { id: string } | { problem: string } => {
+    const alias = aliases.get(`${target}:${norm(name)}`);
+    if (alias) return { id: alias };
+    const word = LOOKUP_WORDS[target];
+    const rows =
+      target === "typeId"
+        ? lookups.types
+        : target === "locationId"
+          ? lookups.locations
+          : lookups.departments;
+    let found: Named[] = rows.filter((r) => norm(r.name) === norm(name));
+    if (target === "typeId" && found.length > 1) {
+      found = lookups.types.filter(
+        (t) => norm(t.name) === norm(name) && t.departmentId === departmentId,
+      );
+    }
+    if (found.length === 1) return { id: found[0]!.id };
+    return {
+      problem:
+        found.length === 0 && !rows.some((r) => norm(r.name) === norm(name))
+          ? `No ${word} here is called "${name}"`
+          : `More than one ${word} here is called "${name}"`,
+    };
+  };
+
+  const seenDevices = new Set<string>();
+  /** Tags as they will stand, so no two devices are planned onto one. */
+  const tagOwner = new Map<string, string>(
+    devices.filter((d) => d.assetTag).map((d) => [d.assetTag!, d.id]),
+  );
+
+  for (const asset of inScope) {
+    const tag = asset.fields.asset_tag ?? "";
+    const label = asset.fields.name || tag || asset.fields.serial || `Asset ${asset.id}`;
+    const skip = (problem: string, deviceId: string | null = null) =>
+      items.push({
+        externalId: asset.id,
+        deviceId,
+        action: "skip",
+        label,
+        changes: [],
+        newlyMatched: false,
+        unmatched: [],
+        problems: [problem],
+      });
+
+    // The remembered pairing first, then the asset tag. Never the serial: a register
+    // can hold one serial on two machines, and guessing would merge them.
+    let device = byExternal.get(asset.id);
+    if (!device && tag) {
+      if ((tagCount.get(norm(tag)) ?? 0) > 1) {
+        skip(`Snipe-IT has more than one asset tagged "${tag}"`);
+        continue;
+      }
+      const tagged = byTag.get(norm(tag));
+      if (tagged && tagged.externalId !== null) {
+        seenDevices.add(tagged.id);
+        skip(`"${tag}" already belongs to a device matched to another asset`, tagged.id);
+        continue;
+      }
+      device = tagged;
+    }
+    if (device) seenDevices.add(device.id);
+    if (!device && !config.createNew) {
+      skip("Not in Reportly, and adding new devices is switched off");
+      continue;
+    }
+
+    const problems: string[] = [];
+    const unmatched: SyncItem["unmatched"] = [];
+    const changes: SyncChange[] = [];
+    const next = new Map<SyncTarget, string | null>();
+    // Department before type, because a type's name is read within its department.
+    const order: SyncTarget[] = [
+      "departmentId",
+      ...SYNC_TARGETS.filter((target) => target !== "departmentId"),
+    ];
+    for (const target of order) {
+      const rule = config.fieldMap[target];
+      const current = device ? device[target] : null;
+      if (!rule.source || (rule.mode === "fill" && current)) continue;
+      const raw = asset.fields[rule.source] ?? "";
+      // Nothing there is not an instruction to erase what is here.
+      if (!raw) continue;
+
+      let value: string | null = raw;
+      if (target === "status") value = statusFrom(raw);
+      else if (target === "typeId" || target === "locationId" || target === "departmentId") {
+        const department = next.get("departmentId") ?? device?.departmentId ?? null;
+        const match = resolve(target, raw, department);
+        if ("problem" in match) {
+          problems.push(match.problem);
+          unmatched.push({ target, name: raw });
+          continue;
+        }
+        value = match.id;
+      }
+      if (target === "assetTag" && value) {
+        const owner = tagOwner.get(value);
+        if (owner && owner !== device?.id) {
+          problems.push(`Another device already has the asset ID "${value}"`);
+          continue;
+        }
+      }
+      if (value !== null && value !== current) next.set(target, value);
+    }
+    if (!device && !next.has("name")) next.set("name", label);
+
+    const newTag = next.get("assetTag");
+    if (newTag) tagOwner.set(newTag, device?.id ?? `new:${asset.id}`);
+
+    for (const target of SYNC_TARGETS) {
+      if (!next.has(target)) continue;
+      const before = device ? device[target] : null;
+      const after = next.get(target) ?? null;
+      changes.push({
+        target,
+        before,
+        after,
+        beforeLabel: before === null ? null : (labels.get(before) ?? before),
+        afterLabel: after === null ? null : (labels.get(after) ?? after),
+      });
+    }
+
+    const newlyMatched = device !== undefined && device.externalId === null;
+    if (device && changes.length === 0 && problems.length === 0 && !newlyMatched) {
+      unchanged += 1;
+      continue;
+    }
+    items.push({
+      externalId: asset.id,
+      deviceId: device?.id ?? null,
+      action: device ? "update" : "create",
+      label,
+      changes,
+      newlyMatched: device === undefined || newlyMatched,
+      problems,
+      unmatched,
+    });
+  }
+
+  // Only a device that came from there can be missing from there. One typed in by
+  // hand was never expected.
+  for (const device of devices) {
+    if (device.externalId === null || seenDevices.has(device.id)) continue;
+    const retire = config.missing === "deactivate" && device.status !== "inactive";
+    items.push({
+      externalId: null,
+      deviceId: device.id,
+      action: "missing",
+      label: device.name,
+      newlyMatched: false,
+      unmatched: [],
+      changes: retire
+        ? [
+            {
+              target: "status",
+              before: device.status,
+              after: "inactive",
+              beforeLabel: device.status,
+              afterLabel: "inactive",
+            },
+          ]
+        : [],
+      problems: ["No longer in Snipe-IT, or outside the companies and categories chosen"],
+    });
+  }
+
+  const count = (action: SyncItem["action"]) => items.filter((i) => i.action === action).length;
+  return {
+    items,
+    counts: {
+      fetched: inScope.length,
+      create: count("create"),
+      update: count("update"),
+      unchanged,
+      missing: count("missing"),
+      skip: count("skip"),
+      unmatched: items.filter((i) => i.unmatched.length > 0).length,
+    },
+  };
+}

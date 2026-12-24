@@ -133,6 +133,9 @@ export async function scrubForDevelopment(): Promise<ScrubReport> {
       sql`UPDATE users SET two_factor_required_since = NULL WHERE two_factor_required_since IS NOT NULL`,
     );
 
+    // A development copy must not go on syncing from the real Snipe-IT.
+    await tx.execute(sql`DELETE FROM device_sync_connections`);
+
     // Nobody stays signed in through a restore, and a pending verification is a
     // token somebody could still use.
     const sessionsDropped = await count(sql`

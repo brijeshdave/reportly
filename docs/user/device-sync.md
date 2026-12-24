@@ -1,0 +1,62 @@
+# Snipe-IT sync
+
+If your devices are already kept in Snipe-IT, Reportly can fill its own register from
+there. It works one way: **nothing is ever written back to Snipe-IT.**
+
+A superadmin switches it on for a company under **Settings → Features**. It then
+appears as **Assets → Snipe-IT sync**. Anybody using it needs access to every site,
+because a sync covers all of them.
+
+## Setting it up
+
+On the **Setup** tab:
+
+1. **Connection.** Type Snipe-IT's address and paste an API token. In Snipe-IT, that is
+   your name → _Manage API Keys_ → _Create New Token_. An account that can only view
+   assets is enough. Save, and the page says whether it connected.
+2. **Which assets.** Everything chosen comes into the company you are working in. If
+   Snipe-IT holds several companies, pick the right one here, or every company's
+   assets will arrive in this one.
+3. **Fields.** Choose which Snipe-IT field fills each of yours. Custom fields are in
+   the list too. For each, decide whether **Snipe-IT wins** or it should **only fill if
+   empty**.
+
+A type, site or department is only ever matched to one Reportly already has. It is
+never created.
+
+## Running one
+
+1. **Preview a sync.** This compares the two and changes nothing.
+2. Read the list. **Needs attention** shows only what could not be matched.
+3. If a name has no match, choose what it means, press **Remember these**, and preview
+   again. "HO Surat" can mean your site "HO" from then on.
+4. **Apply.** Exactly what the preview listed is done. A device somebody edited in the
+   meantime is left alone, and the page says so.
+
+**Undo this sync** puts the latest one back. Anything edited or used since is kept.
+
+## Every day by itself
+
+After one sync has been applied by hand, choose an hour under **Every day at**. If it
+fails, or new names appear that do not match, whoever may run a sync is notified. If an
+unusual number of devices has vanished from Snipe-IT it stops and asks somebody to
+look, because a renamed company looks exactly the same as everything being deleted.
+
+## Good to know
+
+- Devices are matched by **asset ID**, never by serial number.
+- A blank in Snipe-IT never erases what Reportly has.
+- A device missing from Snipe-IT is listed, or marked inactive if you choose that. It
+  is never deleted.
+- To stop people also adding devices by hand, switch off **Manual device entry** under
+  Settings → Features.
+
+## Who can do what
+
+| Permission           | Allows                                    |
+| -------------------- | ----------------------------------------- |
+| `device-sync:view`   | See the runs                              |
+| `device-sync:run`    | Preview, apply and undo                   |
+| `device-sync:manage` | The connection, mapping and matched names |
+
+**Device sync viewer**, **editor** and **admin** are ready-made roles, one for each.

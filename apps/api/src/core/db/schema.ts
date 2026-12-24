@@ -919,6 +919,62 @@ export const devices = pgTable(
   ],
 );
 
+/** One company's connection to Snipe-IT, and how its fields map onto a device. */
+export const deviceSyncConnections = pgTable("device_sync_connections", {
+  companyId: uuid("company_id")
+    .primaryKey()
+    .references(() => companies.id, { onDelete: "cascade" }),
+  baseUrl: text("base_url").notNull(),
+  /** Sealed by core/secret-box. Never the token itself. */
+  tokenSealed: text("token_sealed").notNull(),
+  /** Everything else on the screen, as `deviceSyncConfigSchema` describes it. */
+  config: jsonb("config").notNull(),
+  ...timestamps,
+});
+
+/** Which asset a device is, once matched, so a changed tag does not lose it. */
+export const deviceSyncLinks = pgTable(
+  "device_sync_links",
+  {
+    deviceId: uuid("device_id")
+      .primaryKey()
+      .references(() => devices.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    externalId: integer("external_id").notNull(),
+    ...timestamps,
+  },
+  (t) => [unique("device_sync_links_company_external_unique").on(t.companyId, t.externalId)],
+);
+
+/**
+ * One comparison with Snipe-IT, applied or not.
+ *
+ * `items` holds each field's value before and after, which makes an applied run its
+ * own backup: restoring reads it backwards.
+ */
+export const deviceSyncRuns = pgTable(
+  "device_sync_runs",
+  {
+    id: idPk(),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    /** 'preview' | 'applied' | 'restored' | 'failed'. */
+    status: text("status").notNull(),
+    /** 'manual' | 'schedule'. */
+    trigger: text("trigger").notNull(),
+    startedBy: text("started_by").references(() => users.id, { onDelete: "set null" }),
+    counts: jsonb("counts").notNull(),
+    items: jsonb("items").notNull(),
+    error: text("error"),
+    appliedAt: timestamp("applied_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [index("device_sync_runs_company_idx").on(t.companyId, t.createdAt)],
+);
+
 // What a report is about — its scope. Polymorphic: a kind ('asset'|'device'|'user'
 // |'department') and the id of the thing. No foreign key on `target_id` because it
 // spans four tables; the service resolves labels and drops stale links.

@@ -1,0 +1,216 @@
+// Author: Brijesh Dave <https://github.com/brijeshdave>
+// The sync end to end, against a stand-in Snipe-IT that only answers GET.
+import { type Server, createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+
+import { DEFAULT_SYNC_MAP } from "@reportly/shared";
+import { eq } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+import { API_PREFIX, buildApp } from "@/core/app.js";
+import { resetSuperadmin } from "@/core/auth/reset-superadmin.js";
+import { db } from "@/core/db/index.js";
+import { deviceSyncConnections, deviceSyncRuns, devices } from "@/core/db/schema.js";
+import { runDueSyncs } from "@/features/device-sync/service.js";
+import { resetDb } from "../../../../test/reset-db.js";
+
+const COMPANY = "11111111-1111-1111-1111-111111111111";
+const TOKEN = "snipe-token-do-not-leak";
+
+let app: Awaited<ReturnType<typeof buildApp>>;
+let cookie: string;
+let snipe: Server;
+let baseUrl: string;
+let assets: Record<string, unknown>[] = [];
+/** What the stand-in claims to hold, when a test wants it to lie. */
+let claimedTotal: number | null = null;
+let methods: Set<string>;
+
+const hardware = (id: number, tag: string, name: string, extra: object = {}) => ({
+  id,
+  name,
+  asset_tag: tag,
+  serial: `S-${id}`,
+  status_label: { name: "Ready", status_type: "deployable" },
+  custom_fields: [],
+  ...extra,
+});
+
+beforeAll(async () => {
+  snipe = createServer((req, res) => {
+    methods.add(req.method ?? "");
+    const url = new URL(req.url ?? "/", "http://x");
+    if (req.headers.authorization !== `Bearer ${TOKEN}`) {
+      res.writeHead(401).end("<html>secret page</html>");
+      return;
+    }
+    const rows = url.pathname === "/api/v1/hardware" ? assets : [];
+    const offset = Number(url.searchParams.get("offset"));
+    const limit = Number(url.searchParams.get("limit"));
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(
+      JSON.stringify({
+        total: claimedTotal ?? rows.length,
+        rows: rows.slice(offset, offset + limit),
+      }),
+    );
+  });
+  await new Promise<void>((done) => snipe.listen(0, "127.0.0.1", done));
+  baseUrl = `http://127.0.0.1:${(snipe.address() as AddressInfo).port}`;
+  app = await buildApp();
+  await app.ready();
+});
+afterAll(async () => {
+  await app.close();
+  await new Promise((done) => snipe.close(done));
+});
+
+function inject(method: string, url: string, payload?: unknown) {
+  return app.inject({
+    method: method as "GET",
+    url: `${API_PREFIX}${url}`,
+    headers: { cookie, "x-company-id": COMPANY },
+    payload: payload as object,
+  });
+}
+
+const settings = (over: object = {}) => ({
+  baseUrl,
+  token: TOKEN,
+  fieldMap: DEFAULT_SYNC_MAP,
+  ...over,
+});
+
+beforeEach(async () => {
+  await resetDb();
+  assets = [];
+  claimedTotal = null;
+  methods = new Set();
+  const password = await resetSuperadmin();
+  const res = await app.inject({
+    method: "POST",
+    url: `${API_PREFIX}/auth/sign-in/email`,
+    payload: { email: "admin@reportly.local", password },
+  });
+  const raw = res.headers["set-cookie"];
+  cookie = (Array.isArray(raw) ? raw : [String(raw)]).map((c) => c.split(";")[0]).join("; ");
+  await inject("PUT", `/companies/${COMPANY}/features/deviceSync`, { enabled: true });
+  const saved = await inject("PUT", "/device-sync", settings());
+  expect(saved.statusCode, saved.body).toBe(200);
+});
+
+const preview = async () => {
+  const res = await inject("POST", "/device-sync/preview");
+  expect(res.statusCode, res.body).toBe(201);
+  return res.json();
+};
+const apply = (id: string) => inject("POST", `/device-sync/runs/${id}/apply`);
+const byTag = async (tag: string) =>
+  (await db.select().from(devices).where(eq(devices.assetTag, tag)))[0];
+
+describe("device sync", () => {
+  it("is not there for a company that has it off", async () => {
+    await inject("PUT", `/companies/${COMPANY}/features/deviceSync`, { enabled: false });
+    expect((await inject("GET", "/device-sync")).statusCode).toBe(404);
+    expect((await inject("POST", "/device-sync/preview")).statusCode).toBe(404);
+  });
+
+  it("keeps the token out of every answer and out of the table", async () => {
+    expect((await inject("GET", "/device-sync")).body).not.toContain(TOKEN);
+    const [row] = await db.select().from(deviceSyncConnections);
+    expect(JSON.stringify(row)).not.toContain(TOKEN);
+
+    // And will not carry it to another address.
+    const moved = await inject("PUT", "/device-sync", {
+      ...settings({ baseUrl: "http://elsewhere.example" }),
+      token: undefined,
+    });
+    expect(moved.statusCode).toBe(400);
+  });
+
+  it("previews without changing anything, applies exactly that, and undoes it", async () => {
+    await inject("POST", "/devices", { name: "Old name", assetTag: "T-1" });
+    assets = [hardware(1, "T-1", "New name"), hardware(2, "T-2", "Brand new")];
+
+    const run = await preview();
+    expect(run.counts).toMatchObject({ create: 1, update: 1 });
+    expect((await byTag("T-1"))?.name).toBe("Old name");
+    expect(await byTag("T-2")).toBeUndefined();
+
+    const applied = await apply(run.id);
+    expect(applied.statusCode, applied.body).toBe(200);
+    expect((await byTag("T-1"))?.name).toBe("New name");
+    expect((await byTag("T-2"))?.name).toBe("Brand new");
+    expect((await apply(run.id)).statusCode).toBe(409);
+    expect((await preview()).counts).toMatchObject({ create: 0, update: 0, unchanged: 2 });
+
+    const undone = await inject("POST", `/device-sync/runs/${run.id}/restore`);
+    expect(undone.json()).toEqual({ restored: 1, removed: 1, kept: 0 });
+    expect((await byTag("T-1"))?.name).toBe("Old name");
+    expect(await byTag("T-2")).toBeUndefined();
+    expect([...methods]).toEqual(["GET"]);
+  });
+
+  it("leaves a device alone if somebody edited it after the preview", async () => {
+    const id = (await inject("POST", "/devices", { name: "Old", assetTag: "T-1" })).json().id;
+    assets = [hardware(1, "T-1", "From Snipe"), hardware(2, "T-2", "Fine")];
+    const run = await preview();
+    await inject("PATCH", `/devices/${id}`, { name: "Edited by hand" });
+
+    const items = (await apply(run.id)).json().items as { label: string; applied: boolean }[];
+    expect(items.find((i) => i.label === "From Snipe")?.applied).toBe(false);
+    expect((await byTag("T-1"))?.name).toBe("Edited by hand");
+    expect((await byTag("T-2"))?.name).toBe("Fine");
+  });
+
+  it("does not undo work done since the sync", async () => {
+    const id = (await inject("POST", "/devices", { name: "Old", assetTag: "T-1" })).json().id;
+    assets = [hardware(1, "T-1", "From Snipe")];
+    const run = await preview();
+    await apply(run.id);
+    await inject("PATCH", `/devices/${id}`, { name: "Later edit" });
+
+    const undone = await inject("POST", `/device-sync/runs/${run.id}/restore`);
+    expect(undone.json().kept).toBe(1);
+    const after = await byTag("T-1");
+    expect([after?.name, after?.identifier]).toEqual(["Later edit", null]);
+  });
+
+  it("reads every page, and refuses a register that stops short", async () => {
+    assets = Array.from({ length: 501 }, (_, i) => hardware(i + 1, `T-${i + 1}`, `D ${i + 1}`));
+    expect((await preview()).counts.create).toBe(501);
+
+    claimedTotal = 900;
+    const short = await inject("POST", "/device-sync/preview");
+    expect(short.statusCode).toBe(502);
+    expect(short.json().error.message).toMatch(/stopped before/i);
+  });
+
+  it("says the token was refused, without repeating the page it got", async () => {
+    await inject("PUT", "/device-sync", settings({ token: "wrong" }));
+    const res = await inject("POST", "/device-sync/preview");
+    expect(res.json().error.message).toMatch(/refused the API token/i);
+    expect(res.body).not.toContain("secret page");
+  });
+
+  it("runs once a day, only after a first run by hand, and stops at a mass clear-out", async () => {
+    const early = await inject("PUT", "/device-sync", settings({ dailyHour: 0 }));
+    expect(early.statusCode).toBe(400);
+
+    assets = Array.from({ length: 20 }, (_, i) => hardware(i + 1, `T-${i + 1}`, `D ${i + 1}`));
+    await apply((await preview()).id);
+    const daily = settings({ dailyHour: 0, missing: "deactivate" });
+    expect((await inject("PUT", "/device-sync", daily)).statusCode).toBe(200);
+
+    // A filter renamed over there looks exactly like every device leaving.
+    assets = [];
+    expect(await runDueSyncs()).toEqual({ ran: 1 });
+    expect(await runDueSyncs()).toEqual({ ran: 0 });
+    expect((await byTag("T-1"))?.status).toBe("active");
+    const failed = await db
+      .select()
+      .from(deviceSyncRuns)
+      .where(eq(deviceSyncRuns.status, "failed"));
+    expect(failed[0]?.error).toMatch(/too many/i);
+  });
+});

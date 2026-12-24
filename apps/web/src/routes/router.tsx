@@ -113,6 +113,9 @@ const RoutineDetailPage = lazy(() =>
 const RoutineEditorPage = lazy(() =>
   import("@/routes/routines/routine-editor.js").then((m) => ({ default: m.RoutineEditorPage })),
 );
+const DeviceSyncPage = lazy(() =>
+  import("@/routes/device-sync/device-sync-page.js").then((m) => ({ default: m.DeviceSyncPage })),
+);
 const SettingsPage = lazy(() =>
   import("@/routes/settings/settings-page.js").then((m) => ({ default: m.SettingsPage })),
 );
@@ -985,6 +988,17 @@ const settingsRoute = createRoute({
   },
 });
 
+const deviceSyncRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: "/device-sync",
+  validateSearch: tabSearch,
+  beforeLoad: requirePermission(PERMISSIONS.DEVICE_SYNC_VIEW),
+  component: function DeviceSyncRoute() {
+    const { tab } = deviceSyncRoute.useSearch();
+    return <DeviceSyncPage tab={tab ?? "sync"} />;
+  },
+});
+
 const featuresRoute = createRoute({
   getParentRoute: () => authedRoute,
   path: "/settings/features",
@@ -1171,6 +1185,7 @@ const routeTree = rootRoute.addChildren([
     tagsRoute,
     settingsRoute,
     featuresRoute,
+    deviceSyncRoute,
     ssoRoute,
     logsRoute,
     backupsRoute,

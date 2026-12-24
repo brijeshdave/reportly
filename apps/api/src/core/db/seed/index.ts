@@ -328,6 +328,29 @@ export const AREA_ROLES: { name: string; permissions: Permission[] }[] = [
     ],
   },
   {
+    name: "Device sync admin",
+    permissions: [
+      PERMISSIONS.DEVICE_SYNC_VIEW,
+      PERMISSIONS.DEVICE_SYNC_RUN,
+      PERMISSIONS.DEVICE_SYNC_MANAGE,
+      PERMISSIONS.DEVICES_READ,
+      PERMISSIONS.DEPARTMENTS_READ,
+    ],
+  },
+  {
+    // Runs a sync, but cannot change where it reads from or what it fills.
+    name: "Device sync editor",
+    permissions: [
+      PERMISSIONS.DEVICE_SYNC_VIEW,
+      PERMISSIONS.DEVICE_SYNC_RUN,
+      PERMISSIONS.DEVICES_READ,
+    ],
+  },
+  {
+    name: "Device sync viewer",
+    permissions: [PERMISSIONS.DEVICE_SYNC_VIEW, PERMISSIONS.DEVICES_READ],
+  },
+  {
     name: "Assets & devices editor",
     permissions: [
       PERMISSIONS.ASSETS_READ,

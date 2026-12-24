@@ -74,7 +74,7 @@ function session(permissions: string[]): Session {
     permissions: permissions as Session["permissions"],
     passwordExpired: false,
     queueAdmin: "off",
-    modules: { parts: false, deviceEntry: true },
+    modules: { parts: false, deviceEntry: true, deviceSync: false },
     plannedWork: false,
     systemRoles: true,
     twoFactor: { required: false, enrolled: false, deadline: null, overdue: false },

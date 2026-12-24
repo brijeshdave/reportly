@@ -11,6 +11,7 @@ import { runLogRetention } from "@/core/logging/retention.js";
 import { queueConnection } from "@/core/queue/connection.js";
 import { checkQueueHealth } from "@/core/queue/health.js";
 import { getSystemSetting } from "@/core/settings/service.js";
+import { runDueSyncs } from "@/features/device-sync/service.js";
 import { pruneRead } from "@/features/notifications/repo.js";
 import { runInactivitySweep } from "@/features/reminders/inactivity.js";
 import { pruneReminderMarks, runReminderSweep } from "@/features/reminders/service.js";
@@ -18,6 +19,7 @@ import { pruneReminderMarks, runReminderSweep } from "@/features/reminders/servi
 export const MAINTENANCE_QUEUE = "maintenance";
 export const LOG_RETENTION_JOB = "log-retention";
 export const NOTIFICATION_PRUNE_JOB = "notification-prune";
+export const DEVICE_SYNC_JOB = "device-sync";
 export const REMINDER_SWEEP_JOB = "reminder-sweep";
 export const QUEUE_HEALTH_JOB = "queue-health";
 
@@ -106,6 +108,19 @@ export async function scheduleReminderSweep(): Promise<void> {
   );
 }
 
+/**
+ * Register the hourly look for a device sync that is due.
+ *
+ * Hourly because each company picks its own hour, in its own time zone.
+ */
+export async function scheduleDeviceSync(): Promise<void> {
+  await getMaintenanceQueue().upsertJobScheduler(
+    DEVICE_SYNC_JOB,
+    { pattern: "5 * * * *" },
+    { name: DEVICE_SYNC_JOB },
+  );
+}
+
 export function createMaintenanceWorker(): Worker {
   return new Worker(
     MAINTENANCE_QUEUE,
@@ -123,6 +138,11 @@ export function createMaintenanceWorker(): Worker {
       if (job.name === QUEUE_HEALTH_JOB) {
         const result = await checkQueueHealth();
         logger.info({ feature: "maintenance", ...result }, "Queue health check completed");
+        return;
+      }
+      if (job.name === DEVICE_SYNC_JOB) {
+        const result = await runDueSyncs();
+        logger.info({ feature: "maintenance", ...result }, "Device sync check completed");
         return;
       }
       if (job.name === REMINDER_SWEEP_JOB) {

@@ -613,6 +613,8 @@ Switching a feature off hides it from everyone at that company and deletes nothi
 - **Manual device entry** (`devices.manualEntry`) — on by default. Off, nobody can
   add a device by hand or import a spreadsheet of them; the register can still be
   read and edited.
+- **Snipe-IT sync** (`devices.sync`) — off by default. See
+  [Snipe-IT sync](user/device-sync.md).
 
 ---
 

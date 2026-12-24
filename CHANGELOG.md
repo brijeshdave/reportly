@@ -13,6 +13,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Cartridges moves here, and **Manual device entry** joins it so a company whose
   register is kept elsewhere can stop devices being typed in.
 
+- **Snipe-IT sync.** Fill the device register from Snipe-IT, one way: map its fields,
+  custom ones included, onto a device's; preview every change; apply it; undo it. It
+  can run daily. A type, site or department is matched to one that exists or listed
+  as unmatched, never created. Off until a superadmin switches it on.
+
 ### Security
 
 - **An administrator could change another company's settings.** The company-settings

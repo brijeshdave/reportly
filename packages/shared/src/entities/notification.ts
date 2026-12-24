@@ -79,6 +79,7 @@ export const NOTIFICATION_CATEGORIES = [
   // module off, a whole section is easy to skip, whereas two cartridge rows
   // buried among the backup ones read as clutter nobody can switch off.
   "cartridges",
+  "devices",
   // About a person rather than a thing they did — who has gone quiet, and who
   // should be told. Its own heading because the audience is different: these reach
   // somebody's managers, not the person themselves.
@@ -359,6 +360,29 @@ export const NOTIFICATION_TYPES: readonly NotificationTypeDef[] = [
     description: "A part has now had more services than its model is rated for.",
     audience: "operators",
     permission: "parts:manage",
+    defaultChannels: DEFAULT_INAPP,
+  },
+
+  // --- devices ---
+  {
+    type: "device-sync.failed",
+    lane: "action",
+    category: "devices",
+    label: "A Snipe-IT sync failed",
+    description: "The daily sync could not finish, so the device register was left as it was.",
+    audience: "operators",
+    permission: "device-sync:run",
+    includeActor: true,
+    defaultChannels: INAPP_AND_EMAIL,
+  },
+  {
+    type: "device-sync.unmatched",
+    lane: "action",
+    category: "devices",
+    label: "Snipe-IT sent names Reportly does not have",
+    description: "More devices than last time carry a type, site or department with no match here.",
+    audience: "operators",
+    permission: "device-sync:run",
     defaultChannels: DEFAULT_INAPP,
   },
 

@@ -8,13 +8,14 @@ import { z } from "zod";
 
 import {
   DEVICE_ENTRY_FEATURE,
+  DEVICE_SYNC_FEATURE,
   PARTS_MODULE,
   type SettingDef,
   type partsModuleSchema,
   type featureSwitchSchema,
 } from "@/settings/registry.js";
 
-export const FEATURE_IDS = ["parts", "deviceEntry"] as const;
+export const FEATURE_IDS = ["parts", "deviceEntry", "deviceSync"] as const;
 export type FeatureId = (typeof FEATURE_IDS)[number];
 export const featureIdSchema = z.enum(FEATURE_IDS);
 
@@ -46,6 +47,14 @@ export const FEATURE_SWITCHES: readonly FeatureSwitch[] = [
     description:
       "Let people add devices by hand or from a spreadsheet. Off, the register can still be read and edited, but nothing new can be typed into it.",
     nav: [],
+  },
+  {
+    id: "deviceSync",
+    def: DEVICE_SYNC_FEATURE,
+    label: "Snipe-IT sync",
+    description:
+      "Fill the device register from Snipe-IT, one way. Nothing is ever written back to it.",
+    nav: ["/device-sync"],
   },
 ];
 

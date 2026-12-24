@@ -30,6 +30,7 @@ import {
   IdCard,
   Network,
   Printer,
+  RefreshCw,
   Repeat,
   ScrollText,
   Send,
@@ -221,6 +222,12 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { label: "Assets", to: "/assets", icon: Factory, permission: PERMISSIONS.ASSETS_READ },
       { label: "Devices", to: "/devices", icon: HardDrive, permission: PERMISSIONS.DEVICES_READ },
+      {
+        label: "Snipe-IT sync",
+        to: "/device-sync",
+        icon: RefreshCw,
+        permission: PERMISSIONS.DEVICE_SYNC_VIEW,
+      },
     ],
   },
   {

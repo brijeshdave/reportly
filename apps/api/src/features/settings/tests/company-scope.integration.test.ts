@@ -82,12 +82,18 @@ describe("company settings", () => {
     expect((await inject("GET", "/me")).json().modules).toEqual({
       parts: false,
       deviceEntry: true,
+      deviceSync: false,
     });
 
     await inject("PUT", `/companies/${DEMO_COMPANY_ID}/settings/parts/module`, {
       value: { enabled: true, failureWindowDays: 14 },
     });
-    expect((await inject("GET", "/me")).json().modules).toEqual({ parts: true, deviceEntry: true });
+    expect((await inject("GET", "/me")).json().modules).toEqual({
+      parts: true,
+      deviceEntry: true,
+      deviceSync: false,
+      deviceSync: false,
+    });
   });
 
   it("refuses a setting that is not a company's to answer", async () => {

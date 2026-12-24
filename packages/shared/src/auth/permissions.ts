@@ -325,6 +325,17 @@ export const PERMISSIONS = {
 
   // Downtime raised from a report. Anyone who files can open/close downtime on
   // their own report's scope; `manage` covers editing across the company.
+  /**
+   * Filling the device register from Snipe-IT.
+   *
+   * `:view`, not `:read`, so it stays out of the everybody-may-read tiers: a run
+   * lists devices at every site. `manage` holds the connection and the mapping, and
+   * is apart from `run` because it decides where another system's token is sent.
+   */
+  DEVICE_SYNC_VIEW: "device-sync:view",
+  DEVICE_SYNC_RUN: "device-sync:run",
+  DEVICE_SYNC_MANAGE: "device-sync:manage",
+
   DOWNTIME_READ: "downtime:read",
   DOWNTIME_WRITE: "downtime:write",
 

@@ -107,6 +107,7 @@ describe("visibleNavGroups", () => {
       "Shifts",
       "Assets",
       "Devices",
+      "Snipe-IT sync",
       "Companies",
       "Departments",
       "Organisation",

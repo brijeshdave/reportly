@@ -14,6 +14,7 @@ import { closeNotificationQueue, createNotificationWorker } from "@/core/queue/n
 import {
   closeMaintenanceQueue,
   createMaintenanceWorker,
+  scheduleDeviceSync,
   scheduleLogRetention,
   scheduleNotificationPrune,
   scheduleQueueHealth,
@@ -60,6 +61,7 @@ async function main(): Promise<void> {
   await scheduleNotificationPrune();
   await scheduleReminderSweep();
   await scheduleQueueHealth();
+  await scheduleDeviceSync();
 
   const routineAwardWorker = createRoutineAwardWorker();
   routineAwardWorker.on("failed", (job, err) => {

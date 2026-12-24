@@ -32,6 +32,7 @@ export const COMPANY_OWNED_PREFIXES = [
   "/consumables",
   "/departments",
   "/device-types",
+  "/device-sync",
   "/devices",
   "/downtime",
   // The people a company supports are that company's own master data, like its

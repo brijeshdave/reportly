@@ -1,0 +1,49 @@
+// Author: Brijesh Dave <https://github.com/brijeshdave>
+// Snipe-IT sync: see what would change, apply it, take it back — and set it up.
+import { PERMISSIONS } from "@reportly/shared";
+import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+
+import { usePermission } from "@/components/can.js";
+import { PageTabs, TabPanel } from "@/components/page-tabs.js";
+import { ErrorAlert } from "@/components/ui/error-alert.js";
+import { Spinner } from "@/components/ui/form.js";
+import { PageHeader } from "@/components/ui/primitives.js";
+import { SyncRuns } from "@/routes/device-sync/sync-runs.js";
+import { SyncSetup } from "@/routes/device-sync/sync-setup.js";
+import { fetchSyncConfig } from "@/services/device-sync.js";
+
+const TABS = [
+  { id: "sync", label: "Sync" },
+  { id: "setup", label: "Setup" },
+];
+
+export function DeviceSyncPage({ tab }: { tab: string }) {
+  const navigate = useNavigate({ from: "/device-sync" });
+  const canManage = usePermission(PERMISSIONS.DEVICE_SYNC_MANAGE);
+  const config = useQuery({ queryKey: ["device-sync", "config"], queryFn: fetchSyncConfig });
+
+  if (config.isLoading) return <Spinner />;
+  if (config.error || !config.data) return <ErrorAlert error={config.error} />;
+
+  const active = tab === "setup" && canManage ? "setup" : "sync";
+  return (
+    <>
+      <PageHeader
+        title="Snipe-IT sync"
+        description="Fills the device register from Snipe-IT. Nothing is ever written back to it."
+      />
+      <PageTabs
+        tabs={canManage ? TABS : TABS.slice(0, 1)}
+        active={active}
+        onSelect={(id) => void navigate({ search: { tab: id }, replace: true })}
+      />
+      <TabPanel id="sync" active={active}>
+        <SyncRuns config={config.data} />
+      </TabPanel>
+      <TabPanel id="setup" active={active}>
+        <SyncSetup config={config.data} />
+      </TabPanel>
+    </>
+  );
+}
