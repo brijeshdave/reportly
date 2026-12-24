@@ -9,12 +9,14 @@ import { PageTabs, TabPanel } from "@/components/page-tabs.js";
 import { ErrorAlert } from "@/components/ui/error-alert.js";
 import { Spinner } from "@/components/ui/form.js";
 import { PageHeader } from "@/components/ui/primitives.js";
+import { SyncMatching } from "@/routes/device-sync/sync-matching.js";
 import { SyncRuns } from "@/routes/device-sync/sync-runs.js";
 import { SyncSetup } from "@/routes/device-sync/sync-setup.js";
 import { fetchSyncConfig } from "@/services/device-sync.js";
 
 const TABS = [
   { id: "sync", label: "Sync" },
+  { id: "matching", label: "Matching" },
   { id: "setup", label: "Setup" },
 ];
 
@@ -26,7 +28,7 @@ export function DeviceSyncPage({ tab }: { tab: string }) {
   if (config.isLoading) return <Spinner />;
   if (config.error || !config.data) return <ErrorAlert error={config.error} />;
 
-  const active = tab === "setup" && canManage ? "setup" : "sync";
+  const active = canManage && TABS.some((t) => t.id === tab) ? tab : "sync";
   return (
     <>
       <PageHeader
@@ -40,6 +42,9 @@ export function DeviceSyncPage({ tab }: { tab: string }) {
       />
       <TabPanel id="sync" active={active}>
         <SyncRuns config={config.data} />
+      </TabPanel>
+      <TabPanel id="matching" active={active}>
+        <SyncMatching config={config.data} />
       </TabPanel>
       <TabPanel id="setup" active={active}>
         <SyncSetup config={config.data} />

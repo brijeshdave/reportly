@@ -72,10 +72,13 @@ test("a device comes in from Snipe-IT, and goes again when the sync is undone", 
   await expect(page.getByRole("cell", { name, exact: true })).toBeVisible();
   await page.screenshot({ path: "test-results/device-sync-preview.png", fullPage: true });
 
+  await page.getByRole("link", { name: "Match the names" }).click();
   await page.getByRole("button", { name: "Site HO Surat means" }).click();
   await page.getByRole("option", { name: "Remote" }).click();
-  await page.getByRole("button", { name: "Remember these" }).click();
+  await page.screenshot({ path: "test-results/device-sync-matching.png", fullPage: true });
+  await page.getByRole("button", { name: "Save matches" }).click();
   await expect(page.getByText("Saved. Preview again")).toBeVisible();
+  await page.getByRole("tab", { name: "Sync", exact: true }).click();
   await page.getByRole("button", { name: "Preview a sync" }).click();
   await expect(page.getByText("No site here is called")).toHaveCount(0);
 

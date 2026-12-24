@@ -18,7 +18,8 @@ export const fetchSnipeOptions = () => http.get<SnipeOptions>("/device-sync/opti
 export const fetchSyncTargets = () => http.get<SyncTargets>("/device-sync/targets");
 export const fetchSyncRuns = () => http.get<SyncRunSummary[]>("/device-sync/runs");
 export const fetchSyncRun = (id: string) => http.get<SyncRun>(`/device-sync/runs/${id}`);
-export const previewSync = () => http.post<SyncRun>("/device-sync/preview", {});
+export const previewSync = (removeOthers: boolean) =>
+  http.post<SyncRun>("/device-sync/preview", { removeOthers });
 export const applySync = (id: string) => http.post<SyncRun>(`/device-sync/runs/${id}/apply`, {});
 export const restoreSync = (id: string) =>
   http.post<{ restored: number; removed: number; kept: number }>(

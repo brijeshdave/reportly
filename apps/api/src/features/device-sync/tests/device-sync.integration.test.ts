@@ -10,7 +10,16 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { API_PREFIX, buildApp } from "@/core/app.js";
 import { resetSuperadmin } from "@/core/auth/reset-superadmin.js";
 import { db } from "@/core/db/index.js";
-import { deviceSyncConnections, deviceSyncRuns, devices } from "@/core/db/schema.js";
+import {
+  departments,
+  deviceMeterReadings,
+  deviceSyncConnections,
+  deviceSyncRuns,
+  deviceTypes,
+  devices,
+  partModelCompatibility,
+  partModels,
+} from "@/core/db/schema.js";
 import { runDueSyncs } from "@/features/device-sync/service.js";
 import { resetDb } from "../../../../test/reset-db.js";
 
@@ -99,8 +108,8 @@ beforeEach(async () => {
   expect(saved.statusCode, saved.body).toBe(200);
 });
 
-const preview = async () => {
-  const res = await inject("POST", "/device-sync/preview");
+const preview = async (removeOthers = false) => {
+  const res = await inject("POST", "/device-sync/preview", { removeOthers });
   expect(res.statusCode, res.body).toBe(201);
   return res.json();
 };
@@ -112,7 +121,7 @@ describe("device sync", () => {
   it("is not there for a company that has it off", async () => {
     await inject("PUT", `/companies/${COMPANY}/features/deviceSync`, { enabled: false });
     expect((await inject("GET", "/device-sync")).statusCode).toBe(404);
-    expect((await inject("POST", "/device-sync/preview")).statusCode).toBe(404);
+    expect((await inject("POST", "/device-sync/preview", {})).statusCode).toBe(404);
   });
 
   it("keeps the token out of every answer and out of the table", async () => {
@@ -151,6 +160,67 @@ describe("device sync", () => {
     expect([...methods]).toEqual(["GET"]);
   });
 
+  it("makes the register Snipe-IT's, keeps what has history, and undoes all of it", async () => {
+    const add = async (name: string, assetTag: string) =>
+      (await inject("POST", "/devices", { name, assetTag })).json().id as string;
+    const plain = await add("Plain", "OLD-1");
+    const printer = await add("Printer", "OLD-2");
+    await db
+      .insert(deviceMeterReadings)
+      .values({ companyId: COMPANY, deviceId: printer, pages: 10, source: "manual" });
+    assets = [hardware(1, "T-1", "From Snipe")];
+
+    const run = await preview(true);
+    expect(run.counts).toMatchObject({ create: 1, remove: 1, missing: 1 });
+    expect((await apply(run.id)).statusCode).toBe(200);
+    expect(await byTag("OLD-1")).toBeUndefined();
+    expect((await byTag("OLD-2"))?.status).toBe("inactive");
+    expect(await db.select().from(deviceMeterReadings)).toHaveLength(1);
+
+    const undone = await inject("POST", `/device-sync/runs/${run.id}/restore`);
+    expect(undone.json()).toEqual({ restored: 2, removed: 1, kept: 0 });
+    // The same record, not a lookalike: anything holding its id still finds it.
+    expect((await byTag("OLD-1"))?.id).toBe(plain);
+    expect((await byTag("OLD-2"))?.status).toBe("active");
+  });
+
+  it("creates types from categories, which keep the cartridges their printers took", async () => {
+    const [department] = await db
+      .insert(departments)
+      .values({ companyId: COMPANY, name: "Sync IT" })
+      .returning();
+    const [old] = await db
+      .insert(deviceTypes)
+      .values({ departmentId: department!.id, name: "Printers LaserJet", tracksDowntime: true })
+      .returning();
+    const [model] = await db
+      .insert(partModels)
+      .values({ companyId: COMPANY, name: "88A" })
+      .returning();
+    await db
+      .insert(partModelCompatibility)
+      .values({ partModelId: model!.id, deviceTypeId: old!.id });
+    await inject("POST", "/devices", { name: "P", assetTag: "T-1", typeId: old!.id });
+    await inject("PUT", "/device-sync", settings({ newTypesDepartmentId: department!.id }));
+    assets = [hardware(1, "T-1", "P", { category: { id: 1, name: "Printers" } })];
+
+    const run = await preview();
+    const applied = await apply(run.id);
+    expect(applied.statusCode, applied.body).toBe(200);
+    const [made] = await db.select().from(deviceTypes).where(eq(deviceTypes.name, "Printers"));
+    expect((await byTag("T-1"))?.typeId).toBe(made!.id);
+    expect(made!.tracksDowntime).toBe(true);
+    const fits = await db
+      .select()
+      .from(partModelCompatibility)
+      .where(eq(partModelCompatibility.deviceTypeId, made!.id));
+    expect(fits.map((f) => f.partModelId)).toEqual([model!.id]);
+    expect((await preview()).counts.unchanged).toBe(1);
+
+    await inject("POST", `/device-sync/runs/${run.id}/restore`);
+    expect((await byTag("T-1"))?.typeId).toBe(old!.id);
+  });
+
   it("leaves a device alone if somebody edited it after the preview", async () => {
     const id = (await inject("POST", "/devices", { name: "Old", assetTag: "T-1" })).json().id;
     assets = [hardware(1, "T-1", "From Snipe"), hardware(2, "T-2", "Fine")];
@@ -181,14 +251,14 @@ describe("device sync", () => {
     expect((await preview()).counts.create).toBe(501);
 
     claimedTotal = 900;
-    const short = await inject("POST", "/device-sync/preview");
+    const short = await inject("POST", "/device-sync/preview", {});
     expect(short.statusCode).toBe(502);
     expect(short.json().error.message).toMatch(/stopped before/i);
   });
 
   it("says the token was refused, without repeating the page it got", async () => {
     await inject("PUT", "/device-sync", settings({ token: "wrong" }));
-    const res = await inject("POST", "/device-sync/preview");
+    const res = await inject("POST", "/device-sync/preview", {});
     expect(res.json().error.message).toMatch(/refused the API token/i);
     expect(res.body).not.toContain("secret page");
   });

@@ -18,7 +18,7 @@ import { ErrorAlert } from "@/components/ui/error-alert.js";
 import { Alert, Field, Input, Select, Spinner } from "@/components/ui/form.js";
 import { Button, Card } from "@/components/ui/primitives.js";
 import { useForm } from "@/hooks/use-form.js";
-import { fetchSnipeOptions, saveSyncConfig } from "@/services/device-sync.js";
+import { fetchSnipeOptions, fetchSyncTargets, saveSyncConfig } from "@/services/device-sync.js";
 
 export function SyncSetup({ config }: { config: DeviceSyncConfig }) {
   const queryClient = useQueryClient();
@@ -29,6 +29,8 @@ export function SyncSetup({ config }: { config: DeviceSyncConfig }) {
     retry: false,
     staleTime: 60_000,
   });
+
+  const targets = useQuery({ queryKey: ["device-sync", "targets"], queryFn: fetchSyncTargets });
 
   const { tokenSet, ...stored } = config;
   const form = useForm({
@@ -145,8 +147,8 @@ export function SyncSetup({ config }: { config: DeviceSyncConfig }) {
         <div>
           <h2 className="text-sm font-semibold">Fields</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            A type, site or department has to exist here already. One that does not is listed on the
-            Sync tab and never created. A blank in Snipe-IT never erases what is here.
+            Sites and departments have to exist here already. Match different names on the Matching
+            tab. A blank in Snipe-IT never erases what is here.
           </p>
         </div>
         <div className="space-y-2">
@@ -194,6 +196,27 @@ export function SyncSetup({ config }: { config: DeviceSyncConfig }) {
             );
           })}
         </div>
+        <Field
+          label="Create missing types in"
+          error={form.errorFor("newTypesDepartmentId")}
+          hint="A Snipe-IT category with no matching type becomes a new device type in this department."
+        >
+          {(props) => (
+            <Select
+              {...props}
+              className="w-72"
+              value={values.newTypesDepartmentId ?? ""}
+              onChange={(e) => form.set("newTypesDepartmentId", e.target.value || null)}
+            >
+              <option value="">Do not create types</option>
+              {(targets.data?.departmentId ?? []).map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
       </Card>
 
       <Card className="space-y-4 p-6">

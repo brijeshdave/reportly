@@ -4,6 +4,7 @@ import {
   PERMISSIONS,
   type Permission,
   deviceSyncConfigSchema,
+  previewSyncSchema,
   saveDeviceSyncSchema,
   snipeOptionsSchema,
   syncRunSchema,
@@ -129,12 +130,13 @@ export async function deviceSyncRoutes(fastify: FastifyInstance): Promise<void> 
       schema: {
         tags,
         summary: "Compare with Snipe-IT and list what would change. Changes nothing.",
+        body: previewSyncSchema,
         response: { 201: syncRunSchema },
       },
     },
     async (request, reply) => {
       const companyId = await sync.requireDeviceSync(request.ctx!);
-      const run = await sync.preview(companyId, request.ctx!.userId);
+      const run = await sync.preview(companyId, request.ctx!.userId, request.body.removeOthers);
       reply.status(201);
       return run;
     },

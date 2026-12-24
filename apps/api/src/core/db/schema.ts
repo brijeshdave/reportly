@@ -968,6 +968,8 @@ export const deviceSyncRuns = pgTable(
     startedBy: text("started_by").references(() => users.id, { onDelete: "set null" }),
     counts: jsonb("counts").notNull(),
     items: jsonb("items").notNull(),
+    /** Every Snipe-IT site, department and type the run met, and what each matched. */
+    names: jsonb("names").notNull().default([]),
     error: text("error"),
     appliedAt: timestamp("applied_at", { withTimezone: true }),
     ...timestamps,

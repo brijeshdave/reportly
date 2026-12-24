@@ -21,15 +21,30 @@ On the **Setup** tab:
    the list too. For each, decide whether **Snipe-IT wins** or it should **only fill if
    empty**.
 
-A type, site or department is only ever matched to one Reportly already has. It is
-never created.
+Sites and departments are only ever matched to ones Reportly already has. Types can be
+created: choose a department under **Create missing types in**, and a Snipe-IT category
+with no matching type becomes a new one there. A new type keeps the cartridges its
+printers already took.
+
+## Matching names
+
+The **Matching** tab lists every site, department and type name the last preview met,
+and what each one means here. Where the names differ, such as "RS-Kosamba" and
+"Kosamba", choose the right one and press **Save matches**. It is remembered.
+
+## Starting again from Snipe-IT
+
+Tick **Remove devices that are not in Snipe-IT** before previewing. The preview lists
+every device that would go. A device with journal entries, downtime, tags, cartridges or
+readings is kept and marked inactive, so its history stays. The daily run never removes
+anything. **Undo this sync** brings removed devices back.
 
 ## Running one
 
 1. **Preview a sync.** This compares the two and changes nothing.
 2. Read the list. **Needs attention** shows only what could not be matched.
-3. If a name has no match, choose what it means, press **Remember these**, and preview
-   again. "HO Surat" can mean your site "HO" from then on.
+3. If a name has no match, choose what it means on the **Matching** tab and preview
+   again.
 4. **Apply.** Exactly what the preview listed is done. A device somebody edited in the
    meantime is left alone, and the page says so.
 
@@ -44,10 +59,11 @@ look, because a renamed company looks exactly the same as everything being delet
 
 ## Good to know
 
-- Devices are matched by **asset ID**, never by serial number.
+- Devices are matched by **asset ID**. One whose asset ID differs is matched when its
+  serial number and name are both the same, never by serial number alone.
 - A blank in Snipe-IT never erases what Reportly has.
 - A device missing from Snipe-IT is listed, or marked inactive if you choose that. It
-  is never deleted.
+  is only removed when you ask for that in a preview.
 - To stop people also adding devices by hand, switch off **Manual device entry** under
   Settings → Features.
 

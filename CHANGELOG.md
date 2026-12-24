@@ -15,8 +15,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - **Snipe-IT sync.** Fill the device register from Snipe-IT, one way: map its fields,
   custom ones included, onto a device's; preview every change; apply it; undo it. It
-  can run daily. A type, site or department is matched to one that exists or listed
-  as unmatched, never created. Off until a superadmin switches it on.
+  can run daily. Names that differ are matched on their own tab, types can be created
+  from categories, and devices Snipe-IT lacks can be removed. Off until a superadmin switches it on.
 
 ### Security
 

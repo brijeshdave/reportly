@@ -25,6 +25,7 @@ const config = {
   categories: [] as string[],
   createNew: true,
   missing: "flag" as "flag" | "deactivate",
+  newTypesDepartmentId: null as string | null,
   aliases: [] as {
     target: "typeId" | "locationId" | "departmentId";
     externalName: string;
@@ -43,6 +44,7 @@ const device = (over: Partial<PlanDevice>): PlanDevice => ({
   departmentId: null,
   status: "active",
   externalId: null,
+  used: false,
   ...over,
 });
 const changed = (item: SyncItem | undefined) =>
@@ -78,7 +80,58 @@ describe("planSync", () => {
     });
   });
 
-  it("never matches on a serial", () => {
+  it("pairs on serial and name together, but only when that is one machine each side", () => {
+    const old = device({ assetTag: "RZ-213", identifier: "CZC1", name: "KOS-PC" });
+    const same = asset(1, { name: "KOS-PC", asset_tag: "RZ000167", serial: "czc1" });
+    const [paired] = planSync([same], [old], lookups, config).items;
+    expect([paired?.action, paired?.deviceId]).toEqual(["update", "dev-1"]);
+
+    const twice = planSync([same], [old, { ...old, id: "dev-2", assetTag: "X" }], lookups, config);
+    expect(twice.items[0]?.action).toBe("create");
+    // Its own tag is in Snipe-IT too, so that asset is the one it belongs to.
+    const claimed = planSync(
+      [same, asset(2, { name: "Other", asset_tag: "RZ-213" })],
+      [old],
+      lookups,
+      config,
+    );
+    expect(claimed.items.map((i) => [i.externalId, i.deviceId])).toEqual([
+      [1, null],
+      [2, "dev-1"],
+    ]);
+  });
+
+  it("plans one new type per name, and only when told which department", () => {
+    const assets = [
+      asset(1, { name: "A", category: "Monitors" }),
+      asset(2, { name: "B", category: "monitors " }),
+    ];
+    expect(planSync(assets, [], lookups, config).counts.unmatched).toBe(2);
+    const { items, names } = planSync(assets, [], lookups, {
+      ...config,
+      newTypesDepartmentId: "d-it",
+    });
+    expect(items.map((i) => changed(i).typeId)).toEqual(["new-type:monitors", "new-type:monitors"]);
+    expect(names).toEqual([
+      { target: "typeId", name: "Monitors", devices: 2, matchId: "new-type:monitors" },
+    ]);
+  });
+
+  it("removes the rest only when asked, and never one with history", () => {
+    const devices = [
+      device({ id: "plain", assetTag: "A", identifier: "1" }),
+      device({ id: "history", assetTag: "B", identifier: "2", used: true }),
+    ];
+    expect(planSync([], devices, lookups, config).items).toEqual([]);
+    const { items } = planSync([], devices, lookups, { ...config, removeOthers: true });
+    expect(items.map((i) => [i.deviceId, i.action])).toEqual([
+      ["plain", "remove"],
+      ["history", "missing"],
+    ]);
+    expect(changed(items[1])).toEqual({ status: "inactive" });
+  });
+
+  it("never matches on a serial alone", () => {
     // The real register has one serial on a switch and on an access point.
     const { items } = planSync(
       [asset(1, { name: "AP-01", asset_tag: "RZ-2", serial: "S1" })],

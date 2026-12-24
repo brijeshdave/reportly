@@ -4,6 +4,7 @@
 // Pure: assets and devices in, a list of changes out. The preview shows this list
 // and applying carries out this list, so the two cannot disagree.
 import {
+  NEW_TYPE_PREFIX,
   SYNC_TARGETS,
   type DeviceSyncConfig,
   type SyncAlias,
@@ -11,6 +12,7 @@ import {
   type SyncCounts,
   type SyncItem,
   type SyncLookup,
+  type SyncName,
   type SyncTarget,
 } from "@reportly/shared";
 
@@ -25,6 +27,8 @@ export interface PlanDevice {
   locationId: string | null;
   departmentId: string | null;
   status: string;
+  /** Whether any other record names it: a journal entry, a cartridge, a reading. */
+  used: boolean;
   /** Snipe-IT's id, once the two have been matched. */
   externalId: number | null;
 }
@@ -43,8 +47,8 @@ export interface PlanLookups {
 
 type PlanConfig = Pick<
   DeviceSyncConfig,
-  "fieldMap" | "companies" | "categories" | "createNew" | "missing"
-> & { aliases: SyncAlias[] };
+  "fieldMap" | "companies" | "categories" | "createNew" | "missing" | "newTypesDepartmentId"
+> & { aliases: SyncAlias[]; removeOthers?: boolean };
 
 const norm = (value: string): string => value.trim().replace(/\s+/g, " ").toLowerCase();
 
@@ -66,7 +70,7 @@ export function planSync(
   devices: PlanDevice[],
   lookups: PlanLookups,
   config: PlanConfig,
-): { items: SyncItem[]; counts: SyncCounts } {
+): { items: SyncItem[]; counts: SyncCounts; names: SyncName[] } {
   const items: SyncItem[] = [];
   let unchanged = 0;
 
@@ -90,6 +94,30 @@ export function planSync(
       (wantCompany.size === 0 || wantCompany.has(norm(a.fields.company ?? ""))) &&
       (wantCategory.size === 0 || wantCategory.has(norm(a.fields.category ?? ""))),
   );
+
+  // For the first pairing only: a device whose tag differs but whose serial AND name
+  // are both the asset's, and nobody else's on either side.
+  const pairKey = (serial: string | null | undefined, name: string | null | undefined) =>
+    serial && name ? `${norm(serial)}\n${norm(name)}` : null;
+  const once = <T>(rows: T[], keyOf: (row: T) => string | null): Map<string, T | null> => {
+    const found = new Map<string, T | null>();
+    for (const row of rows) {
+      const key = keyOf(row);
+      if (key) found.set(key, found.has(key) ? null : row);
+    }
+    return found;
+  };
+  const assetPairs = once(inScope, (a) => pairKey(a.fields.serial, a.fields.name));
+  const devicePairs = once(devices, (d) => pairKey(d.identifier, d.name));
+  const assetTags = new Set(inScope.map((a) => norm(a.fields.asset_tag ?? "")));
+
+  const names = new Map<string, SyncName>();
+  const note = (target: SyncLookup, name: string, matchId: string | null) => {
+    const key = `${target}:${norm(name)}`;
+    const seen = names.get(key);
+    if (seen) seen.devices += 1;
+    else names.set(key, { target, name, devices: 1, matchId });
+  };
 
   // Two assets sharing a tag cannot both be the device with that tag.
   const tagCount = new Map<string, number>();
@@ -119,6 +147,16 @@ export function planSync(
       );
     }
     if (found.length === 1) return { id: found[0]!.id };
+    if (
+      target === "typeId" &&
+      config.newTypesDepartmentId &&
+      !rows.some((r) => norm(r.name) === norm(name))
+    ) {
+      // Keyed by the normalised name, so "Switch" and "switch " are one new type.
+      const id = `${NEW_TYPE_PREFIX}${norm(name)}`;
+      if (!labels.has(id)) labels.set(id, name.trim().replace(/\s+/g, " "));
+      return { id };
+    }
     return {
       problem:
         found.length === 0 && !rows.some((r) => norm(r.name) === norm(name))
@@ -148,8 +186,9 @@ export function planSync(
         problems: [problem],
       });
 
-    // The remembered pairing first, then the asset tag. Never the serial: a register
-    // can hold one serial on two machines, and guessing would merge them.
+    // The remembered pairing first, then the asset tag, then serial and name together.
+    // Never the serial alone: a register can hold one serial on two machines, and
+    // guessing would merge them.
     let device = byExternal.get(asset.id);
     if (!device && tag) {
       if ((tagCount.get(norm(tag)) ?? 0) > 1) {
@@ -163,6 +202,17 @@ export function planSync(
         continue;
       }
       device = tagged;
+    }
+    if (!device) {
+      const key = pairKey(asset.fields.serial, asset.fields.name);
+      const same = key && assetPairs.get(key) ? devicePairs.get(key) : null;
+      const free =
+        same &&
+        same.externalId === null &&
+        !seenDevices.has(same.id) &&
+        // A device whose own tag is in Snipe-IT belongs to that asset, not to this one.
+        !(same.assetTag && assetTags.has(norm(same.assetTag)));
+      if (free) device = same;
     }
     if (device) seenDevices.add(device.id);
     if (!device && !config.createNew) {
@@ -192,6 +242,7 @@ export function planSync(
       else if (target === "typeId" || target === "locationId" || target === "departmentId") {
         const department = next.get("departmentId") ?? device?.departmentId ?? null;
         const match = resolve(target, raw, department);
+        note(target, raw, "id" in match ? match.id : null);
         if ("problem" in match) {
           problems.push(match.problem);
           unmatched.push({ target, name: raw });
@@ -246,7 +297,11 @@ export function planSync(
   // Only a device that came from there can be missing from there. One typed in by
   // hand was never expected.
   for (const device of devices) {
-    if (device.externalId === null || seenDevices.has(device.id)) continue;
+    if (seenDevices.has(device.id)) continue;
+    if (device.externalId === null) {
+      if (config.removeOthers) items.push(removal(device, labels));
+      continue;
+    }
     const retire = config.missing === "deactivate" && device.status !== "inactive";
     items.push({
       externalId: null,
@@ -273,6 +328,7 @@ export function planSync(
   const count = (action: SyncItem["action"]) => items.filter((i) => i.action === action).length;
   return {
     items,
+    names: [...names.values()].sort((a, b) => b.devices - a.devices),
     counts: {
       fetched: inScope.length,
       create: count("create"),
@@ -280,7 +336,51 @@ export function planSync(
       unchanged,
       missing: count("missing"),
       skip: count("skip"),
+      remove: count("remove"),
       unmatched: items.filter((i) => i.unmatched.length > 0).length,
     },
+  };
+}
+
+/** Removing a device that never came from Snipe-IT, or retiring one with history. */
+function removal(device: PlanDevice, labels: Map<string, string>): SyncItem {
+  const base = {
+    externalId: null,
+    deviceId: device.id,
+    label: device.name,
+    newlyMatched: false,
+    unmatched: [],
+  };
+  const read = (value: string | null) => (value === null ? null : (labels.get(value) ?? value));
+  if (device.used) {
+    return {
+      ...base,
+      action: "missing",
+      changes:
+        device.status === "inactive"
+          ? []
+          : [
+              {
+                target: "status",
+                before: device.status,
+                after: "inactive",
+                beforeLabel: device.status,
+                afterLabel: "inactive",
+              },
+            ],
+      problems: ["Not in Snipe-IT. Kept because it has history here"],
+    };
+  }
+  return {
+    ...base,
+    action: "remove",
+    changes: SYNC_TARGETS.filter((t) => device[t] !== null).map((target) => ({
+      target,
+      before: device[target],
+      after: null,
+      beforeLabel: read(device[target]),
+      afterLabel: null,
+    })),
+    problems: [],
   };
 }

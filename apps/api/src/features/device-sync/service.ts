@@ -5,6 +5,7 @@ import {
   DEFAULT_SYNC_MAP,
   type DeviceSyncConfig,
   ERROR_CODES,
+  NEW_TYPE_PREFIX,
   type SaveDeviceSync,
   type SnipeOptions,
   type SyncCounts,
@@ -37,6 +38,7 @@ const NO_COUNTS: SyncCounts = {
   unchanged: 0,
   missing: 0,
   skip: 0,
+  remove: 0,
   unmatched: 0,
 };
 
@@ -82,6 +84,7 @@ export async function getConfig(companyId: string): Promise<DeviceSyncConfig> {
     companies: [],
     categories: [],
     createNew: true,
+    newTypesDepartmentId: null,
     missing: "flag",
     dailyHour: null,
     aliases: [],
@@ -111,6 +114,10 @@ export async function saveConfig(
   };
   if (config.aliases.some((a) => !known[a.target].has(a.targetId))) {
     throw invalid("A name is matched to something that is not in this company");
+  }
+
+  if (config.newTypesDepartmentId && !known.departmentId.has(config.newTypesDepartmentId)) {
+    throw invalid("The department for new types is not in this company");
   }
 
   if (config.dailyHour !== null && !(await repo.newestRun(companyId, { status: "applied" }))) {
@@ -162,6 +169,7 @@ async function compare(
   companyId: string,
   trigger: "manual" | "schedule",
   startedBy: string | null,
+  removeOthers = false,
 ): Promise<string> {
   const { access, config } = await connected(companyId);
   const assets = await fetchAssets(access);
@@ -169,13 +177,17 @@ async function compare(
     assets,
     await repo.devicesToPlan(companyId),
     await repo.lookupsFor(companyId),
-    config,
+    { ...config, removeOthers },
   );
   return repo.insertRun({ companyId, status: "preview", trigger, startedBy, ...plan });
 }
 
-export async function preview(companyId: string, userId: string): Promise<SyncRun> {
-  return getRun(await compare(companyId, "manual", userId), companyId);
+export async function preview(
+  companyId: string,
+  userId: string,
+  removeOthers: boolean,
+): Promise<SyncRun> {
+  return getRun(await compare(companyId, "manual", userId, removeOthers), companyId);
 }
 
 export async function getRun(id: string, companyId: string): Promise<SyncRun> {
@@ -192,7 +204,13 @@ export async function apply(id: string, companyId: string): Promise<SyncRun> {
   if ((await repo.newestRun(companyId))?.id !== id) {
     throw conflict("There is a newer run. Preview again and apply that one.");
   }
-  if (!(await repo.applyRun(id, companyId))) throw conflict("This run has already been dealt with");
+  const { newTypesDepartmentId } = await getConfig(companyId);
+  const needsTypes = run.names.some((n) => n.matchId?.startsWith(NEW_TYPE_PREFIX));
+  if (needsTypes && !newTypesDepartmentId) {
+    throw conflict("The setup has changed since this preview. Preview again.");
+  }
+  if (!(await repo.applyRun(id, companyId, newTypesDepartmentId)))
+    throw conflict("This run has already been dealt with");
   return getRun(id, companyId);
 }
 
@@ -245,6 +263,7 @@ async function runScheduled(companyId: string): Promise<void> {
       startedBy: null,
       counts: NO_COUNTS,
       items: [],
+      names: [],
       error: message,
     });
     await notify({

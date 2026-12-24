@@ -97,6 +97,11 @@ export const saveDeviceSyncSchema = z.object({
   /** Empty means every one of them. Names as Snipe-IT has them. */
   companies: nameList.default([]),
   categories: nameList.default([]),
+  /**
+   * The department new device types are created in, for a category with no match.
+   * Null creates none. Sites and departments are never created.
+   */
+  newTypesDepartmentId: z.guid().nullable().default(null),
   /** Add assets Reportly does not have yet, or only keep known ones up to date. */
   createNew: z.boolean().default(true),
   /** A device that has gone from Snipe-IT: say so, or retire it here as well. */
@@ -129,7 +134,28 @@ export const syncTargetsSchema = z.object({
 });
 export type SyncTargets = z.infer<typeof syncTargetsSchema>;
 
-export const SYNC_ACTIONS = ["create", "update", "missing", "skip"] as const;
+/** A type that does not exist until the run is applied is planned as this and its name. */
+export const NEW_TYPE_PREFIX = "new-type:";
+
+/** One of Snipe-IT's names, and what the run took it to mean. */
+export const syncNameSchema = z.object({
+  target: z.enum(SYNC_LOOKUPS),
+  name: z.string(),
+  devices: z.number().int(),
+  /** Null when nothing matched. `new-type:…` when it will be created. */
+  matchId: z.string().nullable(),
+});
+export type SyncName = z.infer<typeof syncNameSchema>;
+
+export const previewSyncSchema = z.object({
+  /**
+   * Also remove the devices here that Snipe-IT does not have, so the register ends up
+   * as Snipe-IT's. One with history is kept and marked inactive instead.
+   */
+  removeOthers: z.boolean().default(false),
+});
+
+export const SYNC_ACTIONS = ["create", "update", "missing", "remove", "skip"] as const;
 export type SyncAction = (typeof SYNC_ACTIONS)[number];
 
 export const syncChangeSchema = z.object({
@@ -156,6 +182,8 @@ export const syncItemSchema = z.object({
   unmatched: z.array(z.object({ target: z.enum(SYNC_LOOKUPS), name: z.string() })),
   /** True when this run is what paired the two, so restoring it can unpair them. */
   newlyMatched: z.boolean(),
+  /** What a removed device had besides the mapped fields, so undoing brings it all back. */
+  removed: z.object({ assetId: z.string().nullable(), createdAt: z.string() }).optional(),
   /** Set once applied: false means it was left alone, and `problems` says why. */
   applied: z.boolean().optional(),
 });
@@ -168,6 +196,8 @@ export const syncCountsSchema = z.object({
   unchanged: z.number().int(),
   missing: z.number().int(),
   skip: z.number().int(),
+  /** Absent on runs made before removing was possible. */
+  remove: z.number().int().default(0),
   unmatched: z.number().int(),
 });
 export type SyncCounts = z.infer<typeof syncCountsSchema>;
@@ -186,5 +216,8 @@ export const syncRunSummarySchema = z.object({
 });
 export type SyncRunSummary = z.infer<typeof syncRunSummarySchema>;
 
-export const syncRunSchema = syncRunSummarySchema.extend({ items: z.array(syncItemSchema) });
+export const syncRunSchema = syncRunSummarySchema.extend({
+  items: z.array(syncItemSchema),
+  names: z.array(syncNameSchema),
+});
 export type SyncRun = z.infer<typeof syncRunSchema>;

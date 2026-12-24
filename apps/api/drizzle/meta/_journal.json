@@ -281,6 +281,13 @@
       "when": 1786791600030,
       "tag": "0039_device_sync",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1786791600031,
+      "tag": "0040_device_sync_names",
+      "breakpoints": true
     }
   ]
 }
