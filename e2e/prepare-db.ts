@@ -48,7 +48,21 @@ async function provision(): Promise<void> {
   }
 }
 
+/**
+ * Settings are cached in Redis for five minutes, so a second run soon after the first
+ * began with its switches still on and lost them part way through. Only the settings go,
+ * and only from the index in E2E_REDIS_URL. Run from the API, which has the client.
+ */
+const FORGET_SETTINGS = `
+import { Redis } from "ioredis";
+const redis = new Redis(process.env.REDIS_URL);
+const keys = await redis.keys("settings:*");
+if (keys.length > 0) await redis.del(...keys);
+await redis.quit();
+`;
+
 await provision();
+api("node --input-type=module -", FORGET_SETTINGS);
 api("pnpm cli migrate");
 api("pnpm cli seed");
 api("pnpm cli reset-superadmin --password-stdin", E2E_PASSWORD);
