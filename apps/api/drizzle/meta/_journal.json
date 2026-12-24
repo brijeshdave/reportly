@@ -302,6 +302,13 @@
       "when": 1786791600033,
       "tag": "0042_storage_log",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1786791600034,
+      "tag": "0043_isp_monitoring",
+      "breakpoints": true
     }
   ]
 }

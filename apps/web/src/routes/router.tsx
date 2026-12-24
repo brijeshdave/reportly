@@ -122,6 +122,12 @@ const PrintLogPage = lazy(() =>
 const StorageLogPage = lazy(() =>
   import("@/routes/storage-log/storage-log-page.js").then((m) => ({ default: m.StorageLogPage })),
 );
+const IspPage = lazy(() =>
+  import("@/routes/isp/isp-page.js").then((m) => ({ default: m.IspPage })),
+);
+const IspLinkPage = lazy(() =>
+  import("@/routes/isp/link-page.js").then((m) => ({ default: m.IspLinkPage })),
+);
 const SettingsPage = lazy(() =>
   import("@/routes/settings/settings-page.js").then((m) => ({ default: m.SettingsPage })),
 );
@@ -1027,6 +1033,26 @@ const storageLogRoute = createRoute({
   },
 });
 
+const ispRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: "/isp",
+  validateSearch: tabSearch,
+  beforeLoad: requirePermission(PERMISSIONS.ISP_VIEW),
+  component: function IspRoute() {
+    const { tab } = ispRoute.useSearch();
+    return <IspPage tab={tab ?? "links"} />;
+  },
+});
+const ispLinkRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: "/isp/links/$linkId",
+  beforeLoad: requirePermission(PERMISSIONS.ISP_VIEW),
+  component: function IspLinkRoute() {
+    const { linkId } = ispLinkRoute.useParams();
+    return <IspLinkPage key={linkId} linkId={linkId} />;
+  },
+});
+
 const featuresRoute = createRoute({
   getParentRoute: () => authedRoute,
   path: "/settings/features",
@@ -1216,6 +1242,8 @@ const routeTree = rootRoute.addChildren([
     deviceSyncRoute,
     printLogRoute,
     storageLogRoute,
+    ispRoute,
+    ispLinkRoute,
     ssoRoute,
     logsRoute,
     backupsRoute,

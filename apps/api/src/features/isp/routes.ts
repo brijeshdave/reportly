@@ -1,0 +1,411 @@
+// Author: Brijesh Dave <https://github.com/brijeshdave>
+// ISP monitoring API, and the one address a monitoring tool may call.
+import {
+  PERMISSIONS,
+  type Permission,
+  ispAlertsSchema,
+  ispCredentialsSchema,
+  ispEventSchema,
+  ispLinkSchema,
+  ispOutageSchema,
+  ispSummarySchema,
+  ispWebhookSchema,
+  logDaySchema,
+  recordSignalSchema,
+  saveIspLinkSchema,
+  updateOutageSchema,
+} from "@reportly/shared";
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { ZodTypeProvider } from "fastify-type-provider-zod";
+import { z } from "zod";
+
+import { recordAudit } from "@/core/audit.js";
+import { parseUpload, sendXlsx } from "@/core/spreadsheet/http.js";
+import { getCompany } from "@/features/companies/service.js";
+import { buildTemplate, parseCsv, parseXlsx } from "@/features/isp/import-parse.js";
+import { importLinks } from "@/features/isp/import.js";
+import * as isp from "@/features/isp/service.js";
+import { consumeRateLimit } from "@/lib/rate-limit.js";
+
+const tags = ["ISP monitoring"];
+const idParams = z.object({ id: z.guid() });
+const spanQuery = z.object({
+  from: logDaySchema,
+  to: logDaySchema,
+  locationId: z.guid().optional(),
+});
+
+/**
+ * The secret, from a header only.
+ *
+ * Never from the address: that is written to the access log of every server between
+ * the tool and here.
+ */
+function secretOf(request: FastifyRequest): string | null {
+  const own = request.headers["x-webhook-secret"];
+  if (typeof own === "string") return own.trim();
+  return /^Bearer\s+(\S+)$/i.exec(request.headers.authorization ?? "")?.[1] ?? null;
+}
+
+export async function ispRoutes(fastify: FastifyInstance): Promise<void> {
+  const app = fastify.withTypeProvider<ZodTypeProvider>();
+  const guard = (permission: Permission) => [
+    app.authenticate,
+    app.companyContext,
+    app.requirePermission(permission),
+  ];
+
+  app.post(
+    "/isp/hook/:id",
+    {
+      bodyLimit: 64 * 1024,
+      schema: {
+        tags,
+        summary: "Say a link is up or down (called by a monitoring tool)",
+        description:
+          "No sign-in. Send the link's secret as `Authorization: Bearer …` or " +
+          "`X-Webhook-Secret`. The body is Uptime Kuma's own, or " +
+          '`{ "status": "up" | "down", "time"?: ISO 8601, "message"?: string }`. ' +
+          "Saying the same thing again is safe.",
+        params: idParams,
+        response: { 200: z.object({ recorded: z.boolean(), message: z.string() }) },
+      },
+    },
+    async (request) => {
+      await consumeRateLimit(`isp-hook:ip:${request.ip}`, 300, 60);
+      await consumeRateLimit(`isp-hook:link:${request.params.id}`, 60, 60);
+      return isp.receive(request.params.id, secretOf(request), request.body);
+    },
+  );
+
+  app.get(
+    "/isp/links",
+    {
+      preHandler: guard(PERMISSIONS.ISP_VIEW),
+      schema: {
+        tags,
+        summary: "The company's internet links and whether each is up",
+        response: { 200: z.array(ispLinkSchema) },
+      },
+    },
+    async (request) => isp.links(request.ctx!, await isp.requireIsp(request.ctx!)),
+  );
+
+  app.post(
+    "/isp/links",
+    {
+      preHandler: guard(PERMISSIONS.ISP_MANAGE),
+      schema: {
+        tags,
+        summary: "Add an internet link",
+        body: saveIspLinkSchema,
+        response: { 201: ispLinkSchema },
+      },
+    },
+    async (request, reply) => {
+      const companyId = await isp.requireIsp(request.ctx!);
+      const link = await isp.createLink(request.ctx!, companyId, request.body);
+      const { credentials: _, ...after } = request.body;
+      await recordAudit(request, request.ctx!, {
+        action: "isp.link.create",
+        details: { id: link.id, ...after },
+      });
+      return reply.status(201).send(link);
+    },
+  );
+
+  // Before /isp/links/:id, so the word is not read as an id.
+  app.get(
+    "/isp/links/import/template",
+    {
+      preHandler: guard(PERMISSIONS.ISP_MANAGE),
+      schema: { tags, summary: "Download the link import template (.xlsx)" },
+    },
+    async (_request, reply) => sendXlsx(reply, await buildTemplate(), "isp-links-template.xlsx"),
+  );
+
+  app.post(
+    "/isp/links/import",
+    {
+      preHandler: guard(PERMISSIONS.ISP_MANAGE),
+      schema: {
+        tags,
+        summary: "Add or update links from an .xlsx or .csv",
+        description:
+          "Matched on Title. A blank cell leaves what is stored. Rows whose Company is not " +
+          "the one you are working in are skipped and counted. Any wrong row, and nothing " +
+          "is written.",
+        response: {
+          200: z.object({
+            created: z.number().int(),
+            updated: z.number().int(),
+            skipped: z.number().int(),
+            problems: z.array(z.object({ line: z.number().int(), message: z.string() })),
+          }),
+        },
+      },
+    },
+    async (request) => {
+      const companyId = await isp.requireIsp(request.ctx!);
+      const parsed = await parseUpload(request, parseCsv, parseXlsx);
+      const company = await getCompany(companyId);
+      const result = await importLinks(request.ctx!, companyId, company.name, parsed);
+      if (result.created + result.updated > 0) {
+        await recordAudit(request, request.ctx!, {
+          action: "isp.link.import",
+          details: { created: result.created, updated: result.updated, skipped: result.skipped },
+        });
+      }
+      return result;
+    },
+  );
+
+  app.put(
+    "/isp/links/:id",
+    {
+      preHandler: guard(PERMISSIONS.ISP_MANAGE),
+      schema: {
+        tags,
+        summary: "Change an internet link",
+        description:
+          "Login details change only where they are sent. Discontinuing a link ends its " +
+          "webhook and stops it being counted; its history stays.",
+        params: idParams,
+        body: saveIspLinkSchema,
+        response: { 200: ispLinkSchema },
+      },
+    },
+    async (request) => {
+      const companyId = await isp.requireIsp(request.ctx!);
+      const { id } = request.params;
+      const link = await isp.updateLink(request.ctx!, companyId, id, request.body);
+      const { credentials, ...after } = request.body;
+      await recordAudit(request, request.ctx!, {
+        action: "isp.link.update",
+        // Which login details changed, never what to.
+        details: { id, ...after, credentialsChanged: Object.keys(credentials ?? {}) },
+      });
+      return link;
+    },
+  );
+
+  app.get(
+    "/isp/links/:id/credentials",
+    {
+      preHandler: guard(PERMISSIONS.ISP_SECRETS),
+      schema: {
+        tags,
+        summary: "A link's login details and notes. Every look is recorded",
+        params: idParams,
+        response: { 200: ispCredentialsSchema },
+      },
+    },
+    async (request, reply) => {
+      const companyId = await isp.requireIsp(request.ctx!);
+      const found = await isp.credentials(request.ctx!, companyId, request.params.id);
+      await recordAudit(request, request.ctx!, {
+        action: "isp.credentials.view",
+        details: request.params,
+      });
+      reply.header("cache-control", "no-store");
+      return found;
+    },
+  );
+
+  app.post(
+    "/isp/links/:id/webhook",
+    {
+      preHandler: guard(PERMISSIONS.ISP_WEBHOOKS),
+      schema: {
+        tags,
+        summary: "Make a link's webhook secret, ending any earlier one. Shown once",
+        params: idParams,
+        response: { 201: ispWebhookSchema },
+      },
+    },
+    async (request, reply) => {
+      const companyId = await isp.requireIsp(request.ctx!);
+      const made = await isp.createWebhook(request.ctx!, companyId, request.params.id);
+      await recordAudit(request, request.ctx!, {
+        action: "isp.webhook.create",
+        details: request.params,
+      });
+      reply.header("cache-control", "no-store");
+      return reply.status(201).send(made);
+    },
+  );
+
+  app.delete(
+    "/isp/links/:id/webhook",
+    {
+      preHandler: guard(PERMISSIONS.ISP_WEBHOOKS),
+      schema: {
+        tags,
+        summary: "Revoke a link's webhook",
+        params: idParams,
+        response: { 204: z.null() },
+      },
+    },
+    async (request, reply) => {
+      const companyId = await isp.requireIsp(request.ctx!);
+      await isp.revokeWebhook(request.ctx!, companyId, request.params.id);
+      await recordAudit(request, request.ctx!, {
+        action: "isp.webhook.revoke",
+        details: request.params,
+      });
+      return reply.status(204).send(null);
+    },
+  );
+
+  app.get(
+    "/isp/links/:id/events",
+    {
+      preHandler: guard(PERMISSIONS.ISP_VIEW),
+      schema: {
+        tags,
+        summary: "The last 100 changes of a link's state, newest first",
+        params: idParams,
+        response: { 200: z.array(ispEventSchema) },
+      },
+    },
+    async (request) =>
+      isp.events(request.ctx!, await isp.requireIsp(request.ctx!), request.params.id),
+  );
+
+  app.post(
+    "/isp/links/:id/events",
+    {
+      preHandler: guard(PERMISSIONS.ISP_LOG),
+      schema: {
+        tags,
+        summary: "Record by hand that a link went down or came back",
+        params: idParams,
+        body: recordSignalSchema,
+        response: { 200: ispLinkSchema },
+      },
+    },
+    async (request) => {
+      const companyId = await isp.requireIsp(request.ctx!);
+      const { id } = request.params;
+      const link = await isp.recordByHand(request.ctx!, companyId, id, request.body);
+      await recordAudit(request, request.ctx!, {
+        action: "isp.event.record",
+        details: { id, ...request.body },
+      });
+      return link;
+    },
+  );
+
+  app.get(
+    "/isp/outages",
+    {
+      preHandler: guard(PERMISSIONS.ISP_VIEW),
+      schema: {
+        tags,
+        summary: "Outages that began in a span, newest first",
+        querystring: spanQuery.extend({ linkId: z.guid().optional() }),
+        response: { 200: z.array(ispOutageSchema) },
+      },
+    },
+    async (request) => {
+      const companyId = await isp.requireIsp(request.ctx!);
+      const { from, to, linkId, locationId } = request.query;
+      return isp.outages(request.ctx!, companyId, from, to, {
+        linkId,
+        locationId: locationId ? [locationId] : undefined,
+      });
+    },
+  );
+
+  app.get(
+    "/isp/outages/:id",
+    {
+      preHandler: guard(PERMISSIONS.ISP_VIEW),
+      schema: {
+        tags,
+        summary: "One outage",
+        params: idParams,
+        response: { 200: ispOutageSchema },
+      },
+    },
+    async (request) =>
+      isp.outage(request.ctx!, await isp.requireIsp(request.ctx!), request.params.id),
+  );
+
+  app.put(
+    "/isp/outages/:id",
+    {
+      preHandler: guard(PERMISSIONS.ISP_LOG),
+      schema: {
+        tags,
+        summary: "Say what caused an outage and what was done about it",
+        params: idParams,
+        body: updateOutageSchema,
+        response: { 200: ispOutageSchema },
+      },
+    },
+    async (request) => {
+      const companyId = await isp.requireIsp(request.ctx!);
+      const { id } = request.params;
+      const saved = await isp.updateOutage(request.ctx!, companyId, id, request.body);
+      await recordAudit(request, request.ctx!, {
+        action: "isp.outage.update",
+        details: { id, ...request.body },
+      });
+      return saved;
+    },
+  );
+
+  app.get(
+    "/isp/summary",
+    {
+      preHandler: guard(PERMISSIONS.ISP_VIEW),
+      schema: {
+        tags,
+        summary: "Uptime and outages over a span, for the graphs",
+        description: "Uptime covers the days that have finished, so today is not in it.",
+        querystring: spanQuery,
+        response: { 200: ispSummarySchema },
+      },
+    },
+    async (request) => {
+      const companyId = await isp.requireIsp(request.ctx!);
+      const { from, to, locationId } = request.query;
+      return isp.summary(request.ctx!, companyId, from, to, {
+        locationId: locationId ? [locationId] : undefined,
+      });
+    },
+  );
+
+  app.get(
+    "/isp/settings",
+    {
+      preHandler: guard(PERMISSIONS.ISP_VIEW),
+      schema: {
+        tags,
+        summary: "When to chase a missing SR and an expiring plan",
+        response: { 200: ispAlertsSchema },
+      },
+    },
+    async (request) => isp.alerts(await isp.requireIsp(request.ctx!)),
+  );
+
+  app.put(
+    "/isp/settings",
+    {
+      preHandler: guard(PERMISSIONS.ISP_MANAGE),
+      schema: {
+        tags,
+        summary: "Set when to chase a missing SR and an expiring plan",
+        body: ispAlertsSchema,
+        response: { 200: ispAlertsSchema },
+      },
+    },
+    async (request) => {
+      const companyId = await isp.requireIsp(request.ctx!);
+      const saved = await isp.saveAlerts(companyId, request.body);
+      await recordAudit(request, request.ctx!, { action: "isp.settings", details: saved });
+      return saved;
+    },
+  );
+}

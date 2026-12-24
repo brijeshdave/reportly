@@ -12,6 +12,7 @@ import {
   PARTS_MODULE,
   PRINT_LOG_FEATURE,
   STORAGE_LOG_FEATURE,
+  ISP_FEATURE,
   type SettingDef,
   type partsModuleSchema,
   type featureSwitchSchema,
@@ -23,6 +24,7 @@ export const FEATURE_IDS = [
   "deviceSync",
   "printLog",
   "storageLog",
+  "ispMonitoring",
 ] as const;
 export type FeatureId = (typeof FEATURE_IDS)[number];
 export const featureIdSchema = z.enum(FEATURE_IDS);
@@ -79,6 +81,14 @@ export const FEATURE_SWITCHES: readonly FeatureSwitch[] = [
     description:
       "Record how full each volume on a NAS or server is once a day, with warnings, a forecast and reports.",
     nav: ["/storage-log"],
+  },
+  {
+    id: "ispMonitoring",
+    def: ISP_FEATURE,
+    label: "Internet links",
+    description:
+      "Keep every ISP link with its details, log it going up and down from a monitoring tool, and track what was done.",
+    nav: ["/isp"],
   },
 ];
 

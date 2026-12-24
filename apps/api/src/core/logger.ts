@@ -17,6 +17,7 @@ import { createConsoleStream, createLogDbStream } from "@/core/logging/sinks.js"
 export const redactPaths = [
   "req.headers.authorization",
   "req.headers.cookie",
+  "req.headers['x-webhook-secret']",
   "res.headers['set-cookie']",
   "*.password",
   "*.secret",

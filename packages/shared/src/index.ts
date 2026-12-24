@@ -23,6 +23,7 @@ export * from "@/entities/device.js";
 export * from "@/entities/device-sync.js";
 export * from "@/entities/print-log.js";
 export * from "@/entities/storage-log.js";
+export * from "@/entities/isp.js";
 export * from "@/entities/log.js";
 export * from "@/entities/message.js";
 export * from "@/entities/user.js";

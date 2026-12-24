@@ -110,6 +110,7 @@ describe("visibleNavGroups", () => {
       "Snipe-IT sync",
       "Print log",
       "Storage log",
+      "Internet links",
       "Companies",
       "Departments",
       "Organisation",

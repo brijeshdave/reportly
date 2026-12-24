@@ -34,35 +34,42 @@ export function cellText(value: unknown): string | null {
   return text === "" ? null : text;
 }
 
-/** Split one CSV line, honouring quoted fields (which may contain commas). */
-function splitCsvLine(line: string): string[] {
-  const out: string[] = [];
-  let cur = "";
-  let quoted = false;
-  for (let i = 0; i < line.length; i += 1) {
-    const ch = line[i];
-    if (quoted) {
-      if (ch === '"') {
-        if (line[i + 1] === '"') {
-          cur += '"';
-          i += 1;
-        } else quoted = false;
-      } else cur += ch;
-    } else if (ch === '"') quoted = true;
-    else if (ch === ",") {
-      out.push(cur);
-      cur = "";
-    } else cur += ch;
-  }
-  out.push(cur);
-  return out;
-}
-
-/** Parse a CSV upload into a grid of trimmed cells (null = empty). */
+/**
+ * Parse a CSV upload into a grid of trimmed cells (null = empty).
+ *
+ * Read a character at a time rather than a line at a time: a note typed over several
+ * lines is one quoted cell, and splitting on line breaks first would tear it apart.
+ */
 export function gridFromCsv(text: string): (string | null)[][] {
   // Strip a BOM — Excel writes one, and it would otherwise corrupt the first header.
-  const body = text.replace(/^\uFEFF/, "");
-  return body.split(/\r?\n/).map((line) => splitCsvLine(line).map((c) => cellText(c)));
+  const body = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  const grid: (string | null)[][] = [];
+  let row: (string | null)[] = [];
+  let cell = "";
+  let quoted = false;
+  const endCell = () => {
+    row.push(cellText(cell));
+    cell = "";
+  };
+  for (let i = 0; i < body.length; i += 1) {
+    const ch = body[i];
+    if (quoted) {
+      if (ch !== '"') cell += ch;
+      else if (body[i + 1] === '"') {
+        cell += '"';
+        i += 1;
+      } else quoted = false;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ",") endCell();
+    else if (ch === "\n") {
+      endCell();
+      grid.push(row);
+      row = [];
+    } else cell += ch;
+  }
+  endCell();
+  grid.push(row);
+  return grid;
 }
 
 /** Parse the first worksheet of an .xlsx upload into a grid of trimmed cells. */

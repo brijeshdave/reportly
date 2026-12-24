@@ -5,6 +5,7 @@
 // `schema.parse({})` yields the setting's default value.
 import { z } from "zod";
 
+import { ispAlertsSchema } from "@/entities/isp.js";
 import {
   ALL_NOTIFICATION_TYPES,
   notificationLaneOverridesSchema,
@@ -1170,6 +1171,24 @@ export const STORAGE_LOG_FEATURE: SettingDef<typeof featureSwitchSchema> = {
   description: "Whether the space used on storage volumes is recorded every day",
 };
 
+export const ISP_FEATURE: SettingDef<typeof featureSwitchSchema> = {
+  namespace: "isp",
+  key: "monitoring",
+  schema: featureSwitchSchema,
+  userOverridable: false,
+  companyOverridable: true,
+  description: "Whether internet links are watched and their outages logged",
+};
+
+export const ISP_ALERTS: SettingDef<typeof ispAlertsSchema> = {
+  namespace: "isp",
+  key: "alerts",
+  schema: ispAlertsSchema,
+  userOverridable: false,
+  companyOverridable: true,
+  description: "When to chase a missing service request and an expiring plan",
+};
+
 export const APPRAISAL_SETTINGS: SettingDef<typeof appraisalSettingsSchema> = {
   namespace: "reports",
   key: "appraisal",
@@ -1252,6 +1271,8 @@ export const ALL_SETTING_DEFS: readonly SettingDef[] = [
   DEVICE_SYNC_FEATURE,
   PRINT_LOG_FEATURE,
   STORAGE_LOG_FEATURE,
+  ISP_FEATURE,
+  ISP_ALERTS,
   APPRAISAL_SETTINGS,
   REPORT_ENTRY_SETTINGS,
   POINTS_LOCK_SETTINGS,

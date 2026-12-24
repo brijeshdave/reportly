@@ -12,7 +12,12 @@ import { z } from "zod";
 import { timestampsSchema, uuidSchema } from "@/entities/common.js";
 
 /** What an attachment can hang off. Tasks arrive with the tasks feature. */
-export const ATTACHMENT_OWNER_TYPES = ["report", "task", "routine-completion"] as const;
+export const ATTACHMENT_OWNER_TYPES = [
+  "report",
+  "task",
+  "routine-completion",
+  "isp-outage",
+] as const;
 export type AttachmentOwnerType = (typeof ATTACHMENT_OWNER_TYPES)[number];
 export const attachmentOwnerTypeSchema = z.enum(ATTACHMENT_OWNER_TYPES);
 

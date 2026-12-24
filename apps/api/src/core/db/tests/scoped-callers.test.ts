@@ -81,6 +81,7 @@ const CALLER_SCOPED_REPOS = [
   "reports/parts-repo.ts",
   "reports/repo.ts",
   "analytics/repo.ts",
+  "isp/repo.ts",
   "shifts/schedule-repo.ts",
   // These three narrow by the *person* in the row rather than by a location column
   // — a completion, an assignment and a change log have no site of their own — so
@@ -163,6 +164,7 @@ describe("location scoping is actually wired up", () => {
       "pointAwards",
       "parts",
       "tasks",
+      "ispLinks",
       // A routine carries the site its duty belongs to, but that column is not a new
       // boundary. Reads are already narrowed by **who does it** — `withPersonLocations`
       // in `routines/repo.ts`, checked above — and the managed list only ever returns

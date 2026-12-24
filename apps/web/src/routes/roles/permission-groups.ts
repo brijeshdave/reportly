@@ -54,7 +54,7 @@ const GROUP_DEFS: { id: string; label: string; resources: string[] }[] = [
   {
     id: "assets",
     label: "Assets",
-    resources: ["assets", "devices", "device-sync", "print-log", "storage-log"],
+    resources: ["assets", "devices", "device-sync", "print-log", "storage-log", "isp"],
   },
   {
     id: "organisation",

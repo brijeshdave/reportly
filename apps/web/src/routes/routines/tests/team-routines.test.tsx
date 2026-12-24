@@ -105,6 +105,7 @@ const session: Session = {
     deviceSync: false,
     printLog: false,
     storageLog: false,
+    ispMonitoring: false,
   },
   plannedWork: false,
   systemRoles: true,

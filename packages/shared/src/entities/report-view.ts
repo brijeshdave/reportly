@@ -218,6 +218,14 @@ export const REPORT_SOURCES = [
   "storage_log_growth",
   "storage_log_forecast",
   "storage_log_missed",
+  // Internet links: uptime from the finished days, outages from the outage log.
+  "isp_uptime",
+  "isp_daily",
+  "isp_outages",
+  "isp_sr",
+  "isp_providers",
+  "isp_sla",
+  "isp_sites",
 ] as const;
 export type ReportSource = (typeof REPORT_SOURCES)[number];
 
@@ -267,6 +275,13 @@ export const REPORT_VIEW_PERMISSION: Record<ReportSource, Permission> = {
   storage_log_growth: "reports:view:storage_log_growth",
   storage_log_forecast: "reports:view:storage_log_forecast",
   storage_log_missed: "reports:view:storage_log_missed",
+  isp_uptime: "reports:view:isp_uptime",
+  isp_daily: "reports:view:isp_daily",
+  isp_outages: "reports:view:isp_outages",
+  isp_sr: "reports:view:isp_sr",
+  isp_providers: "reports:view:isp_providers",
+  isp_sla: "reports:view:isp_sla",
+  isp_sites: "reports:view:isp_sites",
 };
 
 /**
@@ -340,6 +355,13 @@ export const REPORT_SCOPE: Record<ReportSource, ReportScopeShape> = {
   storage_log_growth: "place",
   storage_log_forecast: "place",
   storage_log_missed: "place",
+  isp_uptime: "place",
+  isp_daily: "place",
+  isp_outages: "place",
+  isp_sr: "place",
+  isp_providers: "place",
+  isp_sla: "place",
+  isp_sites: "place",
 };
 
 /** Every per-report key, for seeding a role that may read all of them. */
@@ -387,6 +409,13 @@ export const REPORT_SOURCE_LABELS: Record<ReportSource, string> = {
   storage_log_growth: "Storage log — growth by volume",
   storage_log_forecast: "Storage log — days until full",
   storage_log_missed: "Storage log — missed readings",
+  isp_uptime: "Internet links — uptime by link",
+  isp_daily: "Internet links — day by day",
+  isp_outages: "Internet links — outage log",
+  isp_sr: "Internet links — service requests",
+  isp_providers: "Internet links — provider comparison",
+  isp_sla: "Internet links — SLA by month",
+  isp_sites: "Internet links — site availability",
 };
 
 /** The sources that read the cartridges module, hidden where it is switched off. */
@@ -409,6 +438,10 @@ export function isPrintLogSource(source: ReportSource): boolean {
 /** The daily storage log's reports, offered only where the company keeps one. */
 export function isStorageLogSource(source: ReportSource): boolean {
   return source.startsWith("storage_log_");
+}
+/** The internet link reports, offered only where the company watches its links. */
+export function isIspSource(source: ReportSource): boolean {
+  return source.startsWith("isp_");
 }
 export function isPartSource(source: ReportSource): boolean {
   return (PART_SOURCES as readonly string[]).includes(source);
@@ -586,6 +619,7 @@ export const REPORT_DOMAINS = [
   "Cartridges",
   "Print log",
   "Storage log",
+  "Internet links",
   "Workload",
 ] as const;
 export type ReportDomain = (typeof REPORT_DOMAINS)[number];
@@ -598,6 +632,7 @@ export function reportDomain(source: ReportSource): ReportDomain {
   if (isPartSource(source)) return "Cartridges";
   if (isPrintLogSource(source)) return "Print log";
   if (isStorageLogSource(source)) return "Storage log";
+  if (isIspSource(source)) return "Internet links";
   switch (source) {
     case "downtime":
       return "Downtime";
@@ -904,6 +939,33 @@ export const ALL_REPORT_COLUMN_LABELS: Record<string, string> = {
   growthPerDay: "Growth per day",
   daysLeft: "Days until full",
   fullOn: "Full on",
+  // Internet links.
+  ispLink: "Link",
+  provider: "Provider",
+  uptime: "Uptime",
+  outages: "Outages",
+  longestOutage: "Longest outage",
+  daysWatched: "Days watched",
+  notWatched: "Not watched",
+  wentDown: "Went down",
+  restoredAt: "Came back",
+  lasted: "Lasted",
+  cause: "Cause",
+  srStatus: "SR",
+  srNumber: "SR number",
+  remarks: "Remarks",
+  srRaisedAt: "SR raised",
+  srDelay: "Time to raise",
+  srToFix: "From SR to fixed",
+  providerContact: "Spoke to",
+  providerResponse: "Provider said",
+  resolution: "What fixed it",
+  links: "Links",
+  averageOutage: "Average outage",
+  averageSrToFix: "Average SR to fixed",
+  slaTarget: "Promised",
+  slaMet: "SLA",
+  noLink: "No link at all",
 };
 
 /**
@@ -953,6 +1015,13 @@ export const MAX_CUSTOM_RANGE_DAYS: Record<ReportSource, number> = {
   storage_log_growth: 366,
   storage_log_forecast: 366,
   storage_log_missed: 366,
+  isp_uptime: 366,
+  isp_daily: 366,
+  isp_outages: 366,
+  isp_sr: 366,
+  isp_providers: 366,
+  isp_sla: 366,
+  isp_sites: 366,
   // A cartridge's life is measured in months, and the health reports are only
   // meaningful over enough tours to see a pattern.
   part_register: 366,
@@ -1236,6 +1305,78 @@ export const STORAGE_LOG_MISSED_COLUMNS = [
   "department",
 ] as const;
 
+export const ISP_UPTIME_COLUMNS = [
+  "ispLink",
+  "provider",
+  "site",
+  "uptime",
+  "downtime",
+  "outages",
+  "longestOutage",
+  "daysWatched",
+] as const;
+export const ISP_DAILY_COLUMNS = [
+  "day",
+  "ispLink",
+  "provider",
+  "site",
+  "uptime",
+  "downtime",
+  "outages",
+  "longestOutage",
+  "notWatched",
+] as const;
+export const ISP_OUTAGES_COLUMNS = [
+  "ispLink",
+  "provider",
+  "site",
+  "wentDown",
+  "restoredAt",
+  "lasted",
+  "cause",
+  "srStatus",
+  "srNumber",
+  "remarks",
+] as const;
+export const ISP_SR_COLUMNS = [
+  "ispLink",
+  "provider",
+  "wentDown",
+  "srNumber",
+  "srRaisedAt",
+  "srDelay",
+  "srToFix",
+  "providerContact",
+  "providerResponse",
+  "resolution",
+] as const;
+export const ISP_PROVIDERS_COLUMNS = [
+  "provider",
+  "links",
+  "uptime",
+  "downtime",
+  "outages",
+  "averageOutage",
+  "averageSrToFix",
+] as const;
+export const ISP_SLA_COLUMNS = [
+  "month",
+  "ispLink",
+  "provider",
+  "slaTarget",
+  "uptime",
+  "downtime",
+  "slaMet",
+] as const;
+export const ISP_SITES_COLUMNS = [
+  "site",
+  "links",
+  "uptime",
+  "noLink",
+  "outages",
+  "longestOutage",
+] as const;
+
 export function columnsForSource(source: ReportSource): readonly string[] {
   if (source === "printer_pages") return PRINTER_PAGES_COLUMNS;
   if (source === "part_pages") return PART_PAGES_COLUMNS;
@@ -1268,6 +1409,13 @@ export function columnsForSource(source: ReportSource): readonly string[] {
   if (source === "storage_log_growth") return STORAGE_LOG_GROWTH_COLUMNS;
   if (source === "storage_log_forecast") return STORAGE_LOG_FORECAST_COLUMNS;
   if (source === "storage_log_missed") return STORAGE_LOG_MISSED_COLUMNS;
+  if (source === "isp_uptime") return ISP_UPTIME_COLUMNS;
+  if (source === "isp_daily") return ISP_DAILY_COLUMNS;
+  if (source === "isp_outages") return ISP_OUTAGES_COLUMNS;
+  if (source === "isp_sr") return ISP_SR_COLUMNS;
+  if (source === "isp_providers") return ISP_PROVIDERS_COLUMNS;
+  if (source === "isp_sla") return ISP_SLA_COLUMNS;
+  if (source === "isp_sites") return ISP_SITES_COLUMNS;
   return REPORT_COLUMNS;
 }
 

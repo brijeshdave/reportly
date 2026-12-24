@@ -6,6 +6,7 @@
 // every value that matters (size, type, count) is checked in the service against the
 // configured limits — never trusted from the part headers alone.
 import {
+  type AttachmentOwnerType,
   ERROR_CODES,
   PERMISSIONS,
   UPLOAD_LIMITS,
@@ -74,11 +75,7 @@ export async function attachmentsRoutes(fastify: FastifyInstance): Promise<void>
    * with every other one. A factory rather than two copies, so the multipart
    * handling and the audit shape cannot drift between reports and tasks.
    */
-  const registerOwner = (
-    ownerType: "report" | "task" | "routine-completion",
-    path: string,
-    noun: string,
-  ) => {
+  const registerOwner = (ownerType: AttachmentOwnerType, path: string, noun: string) => {
     app.get(
       `/${path}/:id/attachments`,
       {
@@ -159,6 +156,7 @@ export async function attachmentsRoutes(fastify: FastifyInstance): Promise<void>
   registerOwner("report", "journal", "journal entry");
   registerOwner("task", "tasks", "task");
   registerOwner("routine-completion", "routine-completions", "routine completion");
+  registerOwner("isp-outage", "isp/outages", "outage");
 
   app.get(
     "/attachments/:id",

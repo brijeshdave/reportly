@@ -258,6 +258,7 @@ const REPORT_FAMILIES: { name: string; matches: (source: ReportSource) => boolea
   // Not "printer_": the cartridge family above already claims that prefix.
   { name: "Print log reports viewer", matches: (s) => s.startsWith("print_log_") },
   { name: "Storage log reports viewer", matches: (s) => s.startsWith("storage_log_") },
+  { name: "Internet link reports viewer", matches: (s) => s.startsWith("isp_") },
   { name: "Leaderboard reports viewer", matches: (s) => s === "leaderboard" },
   { name: "Workload reports viewer", matches: (s) => s.startsWith("dept_") },
   // Who the work was about, rather than who did it. Its own family because it is
@@ -399,6 +400,34 @@ export const AREA_ROLES: { name: string; permissions: Permission[] }[] = [
   {
     name: "Storage log viewer",
     permissions: [PERMISSIONS.STORAGE_LOG_VIEW, PERMISSIONS.LOCATIONS_READ],
+  },
+  {
+    name: "Internet links admin",
+    permissions: [
+      PERMISSIONS.ISP_VIEW,
+      PERMISSIONS.ISP_LOG,
+      PERMISSIONS.ISP_MANAGE,
+      PERMISSIONS.ISP_WEBHOOKS,
+      PERMISSIONS.ISP_SECRETS,
+      PERMISSIONS.LOCATIONS_READ,
+      PERMISSIONS.ATTACHMENTS_READ,
+      PERMISSIONS.ATTACHMENTS_WRITE,
+    ],
+  },
+  {
+    // Deals with an outage: the SR, the provider, the files.
+    name: "Internet links editor",
+    permissions: [
+      PERMISSIONS.ISP_VIEW,
+      PERMISSIONS.ISP_LOG,
+      PERMISSIONS.LOCATIONS_READ,
+      PERMISSIONS.ATTACHMENTS_READ,
+      PERMISSIONS.ATTACHMENTS_WRITE,
+    ],
+  },
+  {
+    name: "Internet links viewer",
+    permissions: [PERMISSIONS.ISP_VIEW, PERMISSIONS.LOCATIONS_READ, PERMISSIONS.ATTACHMENTS_READ],
   },
   {
     name: "Assets & devices editor",

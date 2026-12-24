@@ -69,6 +69,7 @@ function renderMyDay(permissions: string[] = []) {
       deviceSync: false,
       printLog: false,
       storageLog: false,
+      ispMonitoring: false,
     },
     plannedWork: false,
     systemRoles: true,

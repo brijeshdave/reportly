@@ -38,6 +38,11 @@ const CATEGORY_LABEL: Record<string, string> = {
   shifts: "Shifts",
   routines: "Routines",
   downtime: "Downtime",
+  cartridges: "Cartridges",
+  devices: "Devices",
+  internet: "Internet links",
+  people: "People",
+  system: "System",
 };
 
 const ALL_CHANNELS: NotificationChannel[] = [

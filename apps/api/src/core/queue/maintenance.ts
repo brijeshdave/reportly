@@ -15,6 +15,7 @@ import { runDueSyncs } from "@/features/device-sync/service.js";
 import { pruneRead } from "@/features/notifications/repo.js";
 import { runPrintLogReminders } from "@/features/print-log/service.js";
 import { runStorageLogReminders } from "@/features/storage-log/service.js";
+import { runIspChecks } from "@/features/isp/service.js";
 import { runInactivitySweep } from "@/features/reminders/inactivity.js";
 import { pruneReminderMarks, runReminderSweep } from "@/features/reminders/service.js";
 
@@ -23,6 +24,7 @@ export const LOG_RETENTION_JOB = "log-retention";
 export const NOTIFICATION_PRUNE_JOB = "notification-prune";
 export const DEVICE_SYNC_JOB = "device-sync";
 export const DAILY_LOG_JOB = "daily-log-reminders";
+export const ISP_JOB = "isp-checks";
 export const REMINDER_SWEEP_JOB = "reminder-sweep";
 export const QUEUE_HEALTH_JOB = "queue-health";
 
@@ -133,6 +135,19 @@ export async function scheduleDailyLogReminders(): Promise<void> {
   );
 }
 
+/**
+ * Register the look over the internet links: yesterday's summary, outages nobody has
+ * raised an SR for, and plans about to expire. Every five minutes, because a wait for an
+ * SR is counted in minutes.
+ */
+export async function scheduleIspChecks(): Promise<void> {
+  await getMaintenanceQueue().upsertJobScheduler(
+    ISP_JOB,
+    { pattern: "*/5 * * * *" },
+    { name: ISP_JOB },
+  );
+}
+
 export function createMaintenanceWorker(): Worker {
   return new Worker(
     MAINTENANCE_QUEUE,
@@ -145,6 +160,11 @@ export function createMaintenanceWorker(): Worker {
       if (job.name === NOTIFICATION_PRUNE_JOB) {
         const result = await runNotificationPrune();
         logger.info({ feature: "maintenance", ...result }, "Notification prune completed");
+        return;
+      }
+      if (job.name === ISP_JOB) {
+        const result = await runIspChecks();
+        logger.debug({ feature: "maintenance", ...result }, "ISP checks completed");
         return;
       }
       if (job.name === DAILY_LOG_JOB) {

@@ -80,6 +80,7 @@ export const NOTIFICATION_CATEGORIES = [
   // buried among the backup ones read as clutter nobody can switch off.
   "cartridges",
   "devices",
+  "internet",
   // About a person rather than a thing they did — who has gone quiet, and who
   // should be told. Its own heading because the audience is different: these reach
   // somebody's managers, not the person themselves.
@@ -416,6 +417,47 @@ export const NOTIFICATION_TYPES: readonly NotificationTypeDef[] = [
     permission: "storage-log:log",
     // Often one person records it and looks after it; they still need the reminder.
     includeActor: true,
+    defaultChannels: INAPP_AND_EMAIL,
+  },
+
+  // --- internet links ---
+  {
+    type: "isp.down",
+    lane: "action",
+    category: "internet",
+    label: "An internet link went down",
+    description: "The monitoring tool, or somebody by hand, reported a link down.",
+    audience: "operators",
+    permission: "isp:log",
+    defaultChannels: INAPP_AND_EMAIL,
+  },
+  {
+    type: "isp.restored",
+    category: "internet",
+    label: "An internet link came back",
+    description: "A link that was down is up again, with how long it was gone.",
+    audience: "operators",
+    permission: "isp:log",
+    defaultChannels: DEFAULT_INAPP,
+  },
+  {
+    type: "isp.no-sr",
+    lane: "action",
+    category: "internet",
+    label: "A link is still down with no service request",
+    description: "Nobody has raised one with the provider, or said it is not needed.",
+    audience: "operators",
+    permission: "isp:log",
+    defaultChannels: INAPP_AND_EMAIL,
+  },
+  {
+    type: "isp.expiring",
+    lane: "action",
+    category: "internet",
+    label: "An internet plan is about to expire",
+    description: "Sent once for each expiry date, as many days ahead as the company chose.",
+    audience: "operators",
+    permission: "isp:manage",
     defaultChannels: INAPP_AND_EMAIL,
   },
 

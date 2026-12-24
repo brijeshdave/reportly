@@ -619,6 +619,8 @@ Switching a feature off hides it from everyone at that company and deletes nothi
   [Print log](user/print-log.md).
 - **Storage log** (`devices.storageLog`) — off by default. See
   [Storage log](user/storage-log.md).
+- **Internet links** (`isp.monitoring`) — off by default. See
+  [Internet links](user/isp-monitoring.md).
 
 ---
 

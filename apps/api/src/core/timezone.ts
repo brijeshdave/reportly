@@ -10,7 +10,7 @@
 // At +05:30 that meant every night between midnight and 05:30 was filed under
 // yesterday: a routine logged at 1am counted against the day before, and expired
 // five and a half hours early.
-import { TIMEZONE, civilDay } from "@reportly/shared";
+import { TIMEZONE, addDays, civilDay } from "@reportly/shared";
 
 import { getCompanySetting, getSystemSetting } from "@/core/settings/service.js";
 
@@ -52,4 +52,9 @@ export function endOfDayIn(day: string, timeZone: string): Date {
   }).format(asUtc);
   const offset = Date.parse(`${there.replace(" ", "T")}Z`) - asUtc.getTime();
   return new Date(asUtc.getTime() - offset);
+}
+
+/** The first instant of a day. */
+export function startOfDayIn(day: string, timeZone: string): Date {
+  return new Date(endOfDayIn(addDays(day, -1), timeZone).getTime() + 1000);
 }

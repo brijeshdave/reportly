@@ -249,6 +249,13 @@ export const PERMISSIONS = {
   REPORTS_VIEW_STORAGE_LOG_GROWTH: "reports:view:storage_log_growth",
   REPORTS_VIEW_STORAGE_LOG_FORECAST: "reports:view:storage_log_forecast",
   REPORTS_VIEW_STORAGE_LOG_MISSED: "reports:view:storage_log_missed",
+  REPORTS_VIEW_ISP_UPTIME: "reports:view:isp_uptime",
+  REPORTS_VIEW_ISP_DAILY: "reports:view:isp_daily",
+  REPORTS_VIEW_ISP_OUTAGES: "reports:view:isp_outages",
+  REPORTS_VIEW_ISP_SR: "reports:view:isp_sr",
+  REPORTS_VIEW_ISP_PROVIDERS: "reports:view:isp_providers",
+  REPORTS_VIEW_ISP_SLA: "reports:view:isp_sla",
+  REPORTS_VIEW_ISP_SITES: "reports:view:isp_sites",
   REPORTS_MANAGE: "reports:manage",
 
   // The dedicated leaderboard page — the podium ranking of people by points earned.
@@ -362,6 +369,16 @@ export const PERMISSIONS = {
   STORAGE_LOG_LOG: "storage-log:log",
   STORAGE_LOG_CORRECT: "storage-log:correct",
   STORAGE_LOG_MANAGE: "storage-log:manage",
+
+  /**
+   * Internet links. `log` covers an outage and its SR; `secrets` is apart from `manage`
+   * because typing a password in is not a reason to be able to read the others.
+   */
+  ISP_VIEW: "isp:view",
+  ISP_LOG: "isp:log",
+  ISP_MANAGE: "isp:manage",
+  ISP_WEBHOOKS: "isp:webhooks",
+  ISP_SECRETS: "isp:secrets",
 
   DOWNTIME_READ: "downtime:read",
   DOWNTIME_WRITE: "downtime:write",

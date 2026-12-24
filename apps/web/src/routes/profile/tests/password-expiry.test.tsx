@@ -46,6 +46,7 @@ function session(passwordExpired: boolean): Session {
       deviceSync: false,
       printLog: false,
       storageLog: false,
+      ispMonitoring: false,
     },
     plannedWork: false,
     systemRoles: true,

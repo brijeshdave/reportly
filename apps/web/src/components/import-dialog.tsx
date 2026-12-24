@@ -16,6 +16,8 @@ export interface ImportOutcome {
   created: number;
   /** Present when the import can also update existing rows (e.g. assets, asset types). */
   updated?: number;
+  /** Rows left out on purpose, such as another company's. */
+  skipped?: number;
   problems: { line: number; message: string }[];
 }
 
@@ -98,7 +100,8 @@ export function ImportDialog({
           wrote ? (
             <Alert tone="success">
               {outcome.created} created
-              {outcome.updated !== undefined ? `, ${outcome.updated} updated` : ""}.
+              {outcome.updated !== undefined ? `, ${outcome.updated} updated` : ""}
+              {outcome.skipped ? `, ${outcome.skipped} skipped for another company` : ""}.
             </Alert>
           ) : outcome.problems.length > 0 ? (
             <div className="flex flex-col gap-2">
@@ -119,7 +122,11 @@ export function ImportDialog({
               </ul>
             </div>
           ) : (
-            <Alert tone="info">Nothing to import — the file had no rows.</Alert>
+            <Alert tone="info">
+              {outcome.skipped
+                ? `Nothing to import — all ${outcome.skipped} rows are for another company.`
+                : "Nothing to import — the file had no rows."}
+            </Alert>
           )
         ) : null}
 

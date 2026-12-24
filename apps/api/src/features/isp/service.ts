@@ -1,0 +1,564 @@
+// Author: Brijesh Dave <https://github.com/brijeshdave>
+// ISP monitoring: the links, what the monitoring tool says, and what was done about it.
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+
+import {
+  type AuthContext,
+  ERROR_CODES,
+  type FieldErrors,
+  ISP_ALERTS,
+  ISP_CAUSE_LABELS,
+  type IspAlerts,
+  type IspCause,
+  type IspCredentials,
+  type IspEvent,
+  type IspLink,
+  type IspLinkInput,
+  type IspOutage,
+  type IspSummary,
+  type IspWebhook,
+  type RecordSignal,
+  addDays,
+  civilDay,
+  daysApart,
+  formatDurationMinutes,
+  ispCredentialsSchema,
+  parseSignal,
+  type updateOutageSchema,
+} from "@reportly/shared";
+import type { z } from "zod";
+
+import { systemContext } from "@/core/daily-log.js";
+import { AppError } from "@/core/errors.js";
+import { logger } from "@/core/logger.js";
+import { notify } from "@/core/queue/notifications.js";
+import { openSecret, sealSecret } from "@/core/secret-box.js";
+import { isFeatureOn } from "@/core/settings/features.js";
+import { getCompanySetting, getSystemSetting, setCompanySetting } from "@/core/settings/service.js";
+import { hourIn, startOfDayIn, timezoneFor, todayFor } from "@/core/timezone.js";
+import * as repo from "@/features/isp/repo.js";
+import { stretches, totalsOf } from "@/features/isp/timeline.js";
+
+const SEAL = "isp-credentials";
+const NOTHING: IspCredentials = { pppoeUser: null, pppoePassword: null, notes: null };
+/** How far back a signal may say something happened. */
+const OLDEST_SIGNAL_DAYS = 31;
+
+const invalid = (message: string, fields?: FieldErrors) =>
+  new AppError(400, ERROR_CODES.VALIDATION_ERROR, message, undefined, fields);
+const notFound = (message = "Not found") => new AppError(404, ERROR_CODES.NOT_FOUND, message);
+
+/** The caller's company, if it watches its internet links. Off reads as not there. */
+export async function requireIsp(ctx: AuthContext): Promise<string> {
+  if (!ctx.companyId) throw invalid("Pick a company first (X-Company-Id)");
+  if (!(await isFeatureOn("ispMonitoring", ctx.companyId))) throw notFound();
+  return ctx.companyId;
+}
+
+const iso = (at: Date | null) => at?.toISOString() ?? null;
+
+function toLink({ companyId: _, credentialsSealed, ...row }: repo.LinkRow): IspLink {
+  return {
+    ...row,
+    hasCredentials: credentialsSealed !== null,
+    stateSince: iso(row.stateSince),
+    lastSignalAt: iso(row.lastSignalAt),
+    webhookSetAt: iso(row.webhookSetAt),
+  } as IspLink;
+}
+
+export async function links(ctx: AuthContext, companyId: string): Promise<IspLink[]> {
+  return (await repo.listLinks(ctx, companyId)).map(toLink);
+}
+
+async function linkRow(ctx: AuthContext, companyId: string, id: string): Promise<repo.LinkRow> {
+  const row = await repo.getLink(ctx, companyId, id);
+  if (!row) throw notFound("Link not found");
+  return row;
+}
+
+export async function link(ctx: AuthContext, companyId: string, id: string): Promise<IspLink> {
+  return toLink(await linkRow(ctx, companyId, id));
+}
+
+/* -------------------------------- credentials ------------------------------- */
+
+function unseal(sealed: string | null): IspCredentials {
+  if (!sealed) return NOTHING;
+  const text = openSecret(SEAL, sealed);
+  if (text === null) {
+    throw new AppError(
+      409,
+      ERROR_CODES.CONFLICT,
+      "The stored login details can no longer be opened, because the server's secret was changed. Type them in again.",
+    );
+  }
+  return ispCredentialsSchema.parse(JSON.parse(text));
+}
+
+/** Seal what is there with the changes over it. Nothing left stores nothing. */
+export function reseal(
+  sealed: string | null,
+  change: Partial<IspCredentials> | undefined,
+): string | null | undefined {
+  if (!change) return undefined;
+  // Everything replaced needs nothing opened, which is the way out of a changed secret.
+  const whole = ["pppoeUser", "pppoePassword", "notes"].every((key) => key in change);
+  const next = { ...(whole ? NOTHING : unseal(sealed)), ...change };
+  const clean = {
+    pppoeUser: next.pppoeUser || null,
+    pppoePassword: next.pppoePassword || null,
+    notes: next.notes || null,
+  };
+  return Object.values(clean).some(Boolean) ? sealSecret(SEAL, JSON.stringify(clean)) : null;
+}
+
+export async function credentials(
+  ctx: AuthContext,
+  companyId: string,
+  id: string,
+): Promise<IspCredentials> {
+  return unseal((await linkRow(ctx, companyId, id)).credentialsSealed);
+}
+
+/* ----------------------------------- links ---------------------------------- */
+
+async function checkLink(
+  ctx: AuthContext,
+  companyId: string,
+  input: IspLinkInput,
+  id: string | null,
+): Promise<void> {
+  const fields: FieldErrors = {};
+  const same = await repo.linkNamed(companyId, input.name);
+  if (same && same !== id) fields.name = "Another link has this name.";
+  if (input.locationId) {
+    const sites = await repo.sitesOf(ctx, companyId);
+    if (!sites.some((s) => s.id === input.locationId)) fields.locationId = "Choose another site.";
+  }
+  if (Object.keys(fields).length > 0) throw invalid("Check the link.", fields);
+}
+
+export async function createLink(
+  ctx: AuthContext,
+  companyId: string,
+  { credentials: secret, ...input }: IspLinkInput,
+): Promise<IspLink> {
+  await checkLink(ctx, companyId, input, null);
+  const id = await repo.insertLink(companyId, {
+    ...input,
+    credentialsSealed: reseal(null, secret),
+  });
+  return link(ctx, companyId, id);
+}
+
+export async function updateLink(
+  ctx: AuthContext,
+  companyId: string,
+  id: string,
+  { credentials: secret, ...input }: IspLinkInput,
+): Promise<IspLink> {
+  const before = await linkRow(ctx, companyId, id);
+  await checkLink(ctx, companyId, input, id);
+  await repo.updateLink(id, {
+    ...input,
+    credentialsSealed: reseal(before.credentialsSealed, secret),
+  });
+  if (input.status === "discontinued" && before.status === "active") {
+    await retire(companyId, id, ctx.userId);
+  }
+  return link(ctx, companyId, id);
+}
+
+/** Close the books on a link: from now on nothing is known about it, and nothing asked. */
+export async function retire(companyId: string, id: string, userId: string): Promise<void> {
+  await repo.setWebhook(id, null);
+  await repo.recordSignal(companyId, id, {
+    state: "unknown",
+    at: new Date(),
+    source: "system",
+    message: "Discontinued",
+    recordedBy: userId,
+  });
+}
+
+/* ---------------------------------- webhook --------------------------------- */
+
+const fingerprint = (secret: string) => createHash("sha256").update(secret).digest("hex");
+
+/** Make a new secret, ending the old one. This is the only time it can be read. */
+export async function createWebhook(
+  ctx: AuthContext,
+  companyId: string,
+  id: string,
+): Promise<IspWebhook> {
+  const row = await linkRow(ctx, companyId, id);
+  if (row.status !== "active") throw invalid("A discontinued link takes no signals.");
+  const secret = `isp_${randomBytes(32).toString("base64url")}`;
+  await repo.setWebhook(id, fingerprint(secret));
+  return { path: `/isp/hook/${id}`, secret };
+}
+
+export async function revokeWebhook(
+  ctx: AuthContext,
+  companyId: string,
+  id: string,
+): Promise<void> {
+  await linkRow(ctx, companyId, id);
+  await repo.setWebhook(id, null);
+}
+
+/**
+ * Take a signal from a monitoring tool.
+ *
+ * Every way of being refused looks the same, so the answer never says whether a link
+ * exists. All the secret can do is say up or down about its own link.
+ */
+export async function receive(
+  linkId: string,
+  secret: string | null,
+  body: unknown,
+): Promise<{ recorded: boolean; message: string }> {
+  const row = await repo.linkForWebhook(linkId);
+  const given = Buffer.from(fingerprint(secret ?? ""));
+  const wanted = Buffer.from(row?.webhookHash ?? fingerprint(randomBytes(8).toString("hex")));
+  const right = timingSafeEqual(given, wanted);
+  if (
+    !row ||
+    !right ||
+    row.status !== "active" ||
+    row.companyStatus !== "active" ||
+    !(await isFeatureOn("ispMonitoring", row.companyId))
+  ) {
+    throw new AppError(
+      401,
+      ERROR_CODES.UNAUTHENTICATED,
+      "This webhook address or secret is not valid",
+    );
+  }
+
+  const signal = parseSignal(body);
+  if (signal.kind === "ignored") return { recorded: false, message: signal.reason };
+  if (signal.kind === "invalid") throw invalid(signal.reason);
+  if (row.monitorId && signal.monitorId && row.monitorId !== signal.monitorId) {
+    // One notification attached to every monitor would otherwise mark this link down
+    // whenever any of them went.
+    throw invalid(
+      `This link is monitor ${row.monitorId}, and the message is about monitor ${signal.monitorId}`,
+    );
+  }
+  const now = new Date();
+  // A clock a little fast must not write a signal from the future.
+  const at = signal.at && signal.at < now ? signal.at : now;
+  if (now.getTime() - at.getTime() > OLDEST_SIGNAL_DAYS * 86_400_000) {
+    throw invalid(`That was more than ${OLDEST_SIGNAL_DAYS} days ago`);
+  }
+  await take(row.companyId, linkId, {
+    state: signal.state,
+    at,
+    source: "webhook",
+    message: signal.message,
+    recordedBy: null,
+  });
+  return { recorded: true, message: `Recorded as ${signal.state}.` };
+}
+
+export async function recordByHand(
+  ctx: AuthContext,
+  companyId: string,
+  id: string,
+  input: Required<RecordSignal>,
+): Promise<IspLink> {
+  const row = await linkRow(ctx, companyId, id);
+  if (row.status !== "active") throw invalid("A discontinued link takes no signals.");
+  const at = new Date(input.at);
+  if (at > new Date()) throw invalid("Check the time.", { at: "That has not happened yet." });
+  if (Date.now() - at.getTime() > OLDEST_SIGNAL_DAYS * 86_400_000) {
+    throw invalid("Check the time.", { at: `More than ${OLDEST_SIGNAL_DAYS} days ago.` });
+  }
+  await take(companyId, id, {
+    state: input.state,
+    at,
+    source: "manual",
+    message: input.message,
+    recordedBy: ctx.userId,
+  });
+  return link(ctx, companyId, id);
+}
+
+/** Record it, tell people if it is news, and redo any finished day it falls in. */
+async function take(companyId: string, linkId: string, signal: repo.Signal): Promise<void> {
+  const result = await repo.recordSignal(companyId, linkId, signal);
+  if (!result.changed) return;
+  const timeZone = await timezoneFor(companyId);
+  const today = await todayFor(companyId);
+  const day = civilDay(signal.at, timeZone);
+  if (day < today) await summariseDays(companyId, [linkId], day, addDays(today, -1), timeZone);
+  if (!result.latest) return;
+
+  const row = await repo.getLink(systemContext(companyId), companyId, linkId);
+  if (!row) return;
+  const where = row.locationName ? ` at ${row.locationName}` : "";
+  if (signal.state === "down") {
+    await notify({
+      type: "isp.down",
+      companyId,
+      actorUserId: signal.recordedBy,
+      title: `${row.name} is down`,
+      body: `The ${row.provider} link${where} stopped responding.${signal.message ? ` ${signal.message}` : ""}`,
+      link: "/isp?tab=outages",
+    });
+  } else if (result.was?.state === "down") {
+    const minutes = Math.max(1, (signal.at.getTime() - result.was.since.getTime()) / 60_000);
+    await notify({
+      type: "isp.restored",
+      companyId,
+      actorUserId: signal.recordedBy,
+      title: `${row.name} is back`,
+      body: `The ${row.provider} link${where} was down for ${formatDurationMinutes(minutes)}.`,
+      link: "/isp?tab=outages",
+    });
+  }
+}
+
+export async function events(ctx: AuthContext, companyId: string, id: string): Promise<IspEvent[]> {
+  await linkRow(ctx, companyId, id);
+  return (await repo.recentEvents(id, 100)).map(
+    (e) => ({ ...e, at: e.at.toISOString() }) as IspEvent,
+  );
+}
+
+/* ---------------------------------- outages --------------------------------- */
+
+const minutesOf = (o: { startedAt: Date; endedAt: Date | null }) =>
+  Math.max(1, Math.round(((o.endedAt ?? new Date()).getTime() - o.startedAt.getTime()) / 60_000));
+
+const toOutage = (row: repo.OutageRow): IspOutage =>
+  ({
+    ...row,
+    startedAt: row.startedAt.toISOString(),
+    endedAt: iso(row.endedAt),
+    srRaisedAt: iso(row.srRaisedAt),
+    minutes: minutesOf(row),
+  }) as IspOutage;
+
+/** A span of days as instants: from the first midnight to the one after the last. */
+async function windowOf(companyId: string, from: string, to: string) {
+  const timeZone = await timezoneFor(companyId);
+  return {
+    timeZone,
+    start: startOfDayIn(from, timeZone),
+    end: startOfDayIn(addDays(to, 1), timeZone),
+  };
+}
+
+function checkSpan(from: string, to: string): void {
+  if (from > to) throw invalid("The first day is after the last.");
+  if (daysApart(from, to) > 366) throw invalid("Choose a year or less.");
+}
+
+export async function outages(
+  ctx: AuthContext,
+  companyId: string,
+  from: string,
+  to: string,
+  filter: repo.IspFilter & { linkId?: string } = {},
+): Promise<IspOutage[]> {
+  checkSpan(from, to);
+  const { start, end } = await windowOf(companyId, from, to);
+  return (await repo.outagesBetween(ctx, companyId, start, end, filter)).map(toOutage);
+}
+
+export async function outage(ctx: AuthContext, companyId: string, id: string): Promise<IspOutage> {
+  const row = await repo.getOutage(ctx, companyId, id);
+  if (!row) throw notFound("Outage not found");
+  return toOutage(row);
+}
+
+export async function updateOutage(
+  ctx: AuthContext,
+  companyId: string,
+  id: string,
+  { srRaisedAt, ...input }: z.output<typeof updateOutageSchema>,
+): Promise<IspOutage> {
+  const before = await outage(ctx, companyId, id);
+  const raised = input.srStatus === "raised";
+  const at = raised && srRaisedAt ? new Date(srRaisedAt) : null;
+  if (at && at > new Date()) {
+    throw invalid("Check the time.", { srRaisedAt: "That has not happened yet." });
+  }
+  await repo.updateOutage(id, {
+    ...input,
+    srNumber: raised ? input.srNumber : null,
+    srRaisedAt: at,
+    // Whoever first says it was raised. Filling in the rest later is not raising it.
+    ...(!raised
+      ? { srRaisedBy: null }
+      : before.srStatus === "raised"
+        ? {}
+        : { srRaisedBy: ctx.userId }),
+  });
+  return outage(ctx, companyId, id);
+}
+
+/* ------------------------------- finished days ------------------------------ */
+
+/** Work out and store the days of a span for these links. All of it can be redone. */
+export async function summariseDays(
+  companyId: string,
+  linkIds: string[],
+  from: string,
+  to: string,
+  timeZone: string,
+): Promise<void> {
+  if (from > to || linkIds.length === 0) return;
+  const points = await repo.pointsFor(
+    linkIds,
+    startOfDayIn(from, timeZone),
+    startOfDayIn(addDays(to, 1), timeZone),
+  );
+  const rows: Parameters<typeof repo.saveDays>[0] = [];
+  for (let day = from; day <= to; day = addDays(day, 1)) {
+    const start = startOfDayIn(day, timeZone);
+    const end = startOfDayIn(addDays(day, 1), timeZone);
+    for (const [linkId, list] of points) {
+      const totals = totalsOf(stretches(list, start, end));
+      if (totals.upSeconds + totals.downSeconds > 0) {
+        rows.push({ linkId, day, companyId, ...totals });
+      }
+    }
+  }
+  for (let i = 0; i < rows.length; i += 500) await repo.saveDays(rows.slice(i, i + 500));
+}
+
+/** Sum up every day that has finished since the last time, however long ago that was. */
+async function summariseFinished(companyId: string, now: Date): Promise<void> {
+  const timeZone = await timezoneFor(companyId);
+  const yesterday = addDays(await todayFor(companyId, now), -1);
+  for (const row of await repo.summaryProgress(companyId)) {
+    if (!row.firstAt) continue;
+    // A discontinued link has nothing to sum up after the day it ended.
+    const ended =
+      row.state === "unknown" && row.stateSince ? civilDay(row.stateSince, timeZone) : yesterday;
+    const from = row.lastDay ? addDays(row.lastDay, 1) : civilDay(row.firstAt, timeZone);
+    await summariseDays(companyId, [row.id], from, ended < yesterday ? ended : yesterday, timeZone);
+  }
+}
+
+export const alerts = async (companyId: string): Promise<IspAlerts> =>
+  (await getCompanySetting(ISP_ALERTS, companyId)) ?? (await getSystemSetting(ISP_ALERTS));
+export const saveAlerts = (companyId: string, input: IspAlerts): Promise<IspAlerts> =>
+  setCompanySetting(ISP_ALERTS, companyId, input);
+
+async function remindAboutSr(companyId: string, minutes: number, now: Date): Promise<void> {
+  const cutoff = new Date(now.getTime() - minutes * 60_000);
+  for (const o of await repo.openWithoutSr(companyId, cutoff)) {
+    // Marked first: told twice is worse than the rare one lost to a crash here.
+    await repo.updateOutage(o.id, { srToldAt: now });
+    await notify({
+      type: "isp.no-sr",
+      companyId,
+      actorUserId: null,
+      title: `${o.linkName} is still down and has no SR`,
+      body: `Down for ${formatDurationMinutes((now.getTime() - o.startedAt.getTime()) / 60_000)}. Raise one with ${o.provider}, or mark it as not needed.`,
+      link: "/isp?tab=outages",
+    });
+  }
+}
+
+async function remindAboutExpiry(companyId: string, days: number, now: Date): Promise<void> {
+  const today = await todayFor(companyId, now);
+  for (const row of await repo.expiringBy(companyId, today, addDays(today, days))) {
+    const left = daysApart(today, row.planExpiry!);
+    await repo.markExpiryTold(row.id, row.planExpiry!);
+    await notify({
+      type: "isp.expiring",
+      companyId,
+      actorUserId: null,
+      title: `${row.name} ${left === 0 ? "expires today" : `expires in ${left} ${left === 1 ? "day" : "days"}`}`,
+      body: `Renew the plan with ${row.provider}.`,
+      link: "/isp?tab=links",
+    });
+  }
+}
+
+/** The every-few-minutes look at what is due. Safe to run at any time, any number of times. */
+export async function runIspChecks(now = new Date()): Promise<{ companies: number }> {
+  let companies = 0;
+  for (const companyId of await repo.companiesWithLinks()) {
+    if (!(await isFeatureOn("ispMonitoring", companyId))) continue;
+    companies += 1;
+    try {
+      const { srAfterMinutes, expiryNoticeDays } = await alerts(companyId);
+      await summariseFinished(companyId, now);
+      if (srAfterMinutes !== null) await remindAboutSr(companyId, srAfterMinutes, now);
+      if (expiryNoticeDays !== null) await remindAboutExpiry(companyId, expiryNoticeDays, now);
+    } catch (err) {
+      logger.error({ err, feature: "isp", companyId }, "ISP checks failed");
+    }
+  }
+  return { companies };
+}
+
+/* ---------------------------------- figures --------------------------------- */
+
+export const uptimeOf = (rows: { upSeconds: number; downSeconds: number }[]): number | null => {
+  const up = rows.reduce((sum, r) => sum + r.upSeconds, 0);
+  const down = rows.reduce((sum, r) => sum + r.downSeconds, 0);
+  return up + down === 0 ? null : (up / (up + down)) * 100;
+};
+
+/** Group rows by a name, keeping the order they first appear in. */
+export function groupBy<T>(rows: readonly T[], keyOf: (row: T) => string): [string, T[]][] {
+  const groups = new Map<string, T[]>();
+  for (const row of rows) {
+    const list = groups.get(keyOf(row));
+    if (list) list.push(row);
+    else groups.set(keyOf(row), [row]);
+  }
+  return [...groups];
+}
+
+export async function summary(
+  ctx: AuthContext,
+  companyId: string,
+  from: string,
+  to: string,
+  filter: repo.IspFilter,
+): Promise<IspSummary> {
+  checkSpan(from, to);
+  const { start, end, timeZone } = await windowOf(companyId, from, to);
+  const [days, list] = await Promise.all([
+    repo.daysBetween(ctx, companyId, from, to, filter),
+    repo.outagesBetween(ctx, companyId, start, end, filter),
+  ]);
+  const downBy = (keyOf: (row: repo.DayRow) => string) =>
+    groupBy(days, keyOf)
+      .map(([label, rows]) => ({
+        label,
+        value: Math.round(rows.reduce((sum, r) => sum + r.downSeconds, 0) / 60),
+      }))
+      .filter((r) => r.value > 0)
+      .sort((a, b) => b.value - a.value);
+  const hours = Array.from({ length: 24 }, () => 0);
+  for (const o of list) hours[hourIn(timeZone, o.startedAt)]! += 1;
+  return {
+    uptime: uptimeOf(days),
+    downMinutes: Math.round(days.reduce((sum, r) => sum + r.downSeconds, 0) / 60),
+    outages: list.length,
+    withoutSr: list.filter((o) => o.srStatus === null).length,
+    daily: groupBy(days, (d) => d.day).flatMap(([label, rows]) => {
+      const value = uptimeOf(rows);
+      return value === null ? [] : [{ label, value }];
+    }),
+    downByLink: downBy((d) => d.name).slice(0, 15),
+    downByProvider: downBy((d) => d.provider),
+    byCause: groupBy(list, (o) => o.cause ?? "")
+      .map(([cause, rows]) => ({
+        label: cause ? ISP_CAUSE_LABELS[cause as IspCause] : "Not said",
+        value: rows.length,
+      }))
+      .sort((a, b) => b.value - a.value),
+    byHour: hours.map((value, hour) => ({ label: String(hour).padStart(2, "0"), value })),
+  };
+}

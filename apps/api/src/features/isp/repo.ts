@@ -1,0 +1,557 @@
+// Author: Brijesh Dave <https://github.com/brijeshdave>
+// ISP monitoring data access: links, signals, outages and the finished days.
+import type { AuthContext, IspDetailKey, IspState } from "@reportly/shared";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gte,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  lte,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
+
+import { db } from "@/core/db/index.js";
+import {
+  companies,
+  ispDaily,
+  ispEvents,
+  ispLinks,
+  ispOutages,
+  locations,
+  users,
+} from "@/core/db/schema.js";
+import { withLocationsNullable } from "@/core/db/scoped.js";
+import { type StatePoint, outageSpans } from "@/features/isp/timeline.js";
+
+const linkColumns = {
+  id: ispLinks.id,
+  companyId: ispLinks.companyId,
+  locationId: ispLinks.locationId,
+  locationName: locations.name,
+  name: ispLinks.name,
+  status: ispLinks.status,
+  provider: ispLinks.provider,
+  linkType: ispLinks.linkType,
+  priority: ispLinks.priority,
+  bandwidthMbps: ispLinks.bandwidthMbps,
+  connectionCode: ispLinks.connectionCode,
+  serviceId: ispLinks.serviceId,
+  circuitId: ispLinks.circuitId,
+  accountId: ispLinks.accountId,
+  planExpiry: ispLinks.planExpiry,
+  slaPercent: ispLinks.slaPercent,
+  monthlyCost: ispLinks.monthlyCost,
+  monitorId: ispLinks.monitorId,
+  details: ispLinks.details,
+  credentialsSealed: ispLinks.credentialsSealed,
+  webhookSetAt: ispLinks.webhookSetAt,
+  state: ispLinks.state,
+  stateSince: ispLinks.stateSince,
+  lastSignalAt: ispLinks.lastSignalAt,
+};
+
+export interface IspFilter {
+  locationId?: string[];
+}
+
+const atSites = (ctx: AuthContext, filter: IspFilter = {}) =>
+  and(
+    withLocationsNullable(ctx, ispLinks.locationId),
+    filter.locationId?.length ? inArray(ispLinks.locationId, filter.locationId) : undefined,
+  );
+
+/** The links at the sites the caller may see. */
+export async function listLinks(ctx: AuthContext, companyId: string, filter: IspFilter = {}) {
+  return db
+    .select(linkColumns)
+    .from(ispLinks)
+    .leftJoin(locations, eq(locations.id, ispLinks.locationId))
+    .where(and(eq(ispLinks.companyId, companyId), atSites(ctx, filter)))
+    .orderBy(asc(ispLinks.status), asc(locations.name), asc(ispLinks.name));
+}
+export type LinkRow = Awaited<ReturnType<typeof listLinks>>[number];
+
+export async function getLink(
+  ctx: AuthContext,
+  companyId: string,
+  id: string,
+): Promise<LinkRow | null> {
+  const [row] = await db
+    .select(linkColumns)
+    .from(ispLinks)
+    .leftJoin(locations, eq(locations.id, ispLinks.locationId))
+    .where(and(eq(ispLinks.id, id), eq(ispLinks.companyId, companyId), atSites(ctx)));
+  return row ?? null;
+}
+
+/** For the webhook, which has a link and a secret and nobody signed in. */
+export async function linkForWebhook(id: string) {
+  const [row] = await db
+    .select({
+      id: ispLinks.id,
+      companyId: ispLinks.companyId,
+      status: ispLinks.status,
+      monitorId: ispLinks.monitorId,
+      webhookHash: ispLinks.webhookHash,
+      companyStatus: companies.status,
+    })
+    .from(ispLinks)
+    .innerJoin(companies, eq(companies.id, ispLinks.companyId))
+    .where(eq(ispLinks.id, id));
+  return row ?? null;
+}
+
+export interface LinkValues {
+  locationId: string | null;
+  name: string;
+  status: string;
+  provider: string;
+  linkType: string | null;
+  priority: string | null;
+  bandwidthMbps: number | null;
+  connectionCode: string | null;
+  serviceId: string | null;
+  circuitId: string | null;
+  accountId: string | null;
+  planExpiry: string | null;
+  slaPercent: number | null;
+  monthlyCost: number | null;
+  monitorId: string | null;
+  details: Partial<Record<IspDetailKey, string>>;
+  /** Left out, the stored one stays. */
+  credentialsSealed?: string | null;
+}
+
+/** The id of a link with this name in the company, whatever its case. */
+export async function linkNamed(companyId: string, name: string): Promise<string | null> {
+  const [row] = await db
+    .select({ id: ispLinks.id })
+    .from(ispLinks)
+    .where(and(eq(ispLinks.companyId, companyId), sql`lower(${ispLinks.name}) = lower(${name})`));
+  return row?.id ?? null;
+}
+
+export async function insertLink(companyId: string, values: LinkValues): Promise<string> {
+  const [row] = await db
+    .insert(ispLinks)
+    .values({ ...values, companyId })
+    .returning({ id: ispLinks.id });
+  return row!.id;
+}
+
+export async function updateLink(id: string, values: Partial<LinkValues>): Promise<void> {
+  await db
+    .update(ispLinks)
+    .set({ ...values, updatedAt: new Date() })
+    .where(eq(ispLinks.id, id));
+}
+
+/** Write a whole spreadsheet or none of it. */
+export async function saveLinks(
+  companyId: string,
+  rows: { id: string | null; values: LinkValues }[],
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    for (const { id, values } of rows) {
+      if (id) {
+        await tx
+          .update(ispLinks)
+          .set({ ...values, updatedAt: new Date() })
+          .where(eq(ispLinks.id, id));
+      } else {
+        await tx.insert(ispLinks).values({ ...values, companyId });
+      }
+    }
+  });
+}
+
+export async function setWebhook(id: string, hash: string | null): Promise<void> {
+  await db
+    .update(ispLinks)
+    .set({ webhookHash: hash, webhookSetAt: hash ? new Date() : null })
+    .where(eq(ispLinks.id, id));
+}
+
+export async function sitesOf(ctx: AuthContext, companyId: string) {
+  return db
+    .select({ id: locations.id, name: locations.name })
+    .from(locations)
+    .where(and(eq(locations.companyId, companyId), withLocationsNullable(ctx, locations.id)));
+}
+
+export interface Signal {
+  state: IspState;
+  at: Date;
+  source: "webhook" | "manual" | "system";
+  message: string | null;
+  recordedBy: string | null;
+}
+
+export interface Recorded {
+  /** Whether this altered the history, rather than repeating what was known. */
+  changed: boolean;
+  /** Whether it is the newest thing known, so what it says is true now. */
+  latest: boolean;
+  /** The state it replaced, and since when. */
+  was: { state: IspState; since: Date } | null;
+}
+
+/**
+ * Put one signal into a link's history.
+ *
+ * The link's row is locked first, so two signals arriving together are taken in turn
+ * and cannot both open an outage. A late one is put where it belongs, and the outages
+ * around it are moved to fit.
+ */
+export async function recordSignal(
+  companyId: string,
+  linkId: string,
+  signal: Signal,
+): Promise<Recorded> {
+  return db.transaction(async (tx) => {
+    await tx
+      .select({ id: ispLinks.id })
+      .from(ispLinks)
+      .where(eq(ispLinks.id, linkId))
+      .for("update");
+    await tx
+      .update(ispLinks)
+      .set({
+        lastSignalAt: sql`greatest(${ispLinks.lastSignalAt}, ${signal.at.toISOString()}::timestamptz)`,
+      })
+      .where(eq(ispLinks.id, linkId));
+
+    const newest = [desc(ispEvents.at), desc(ispEvents.createdAt)] as const;
+    const [before] = await tx
+      .select()
+      .from(ispEvents)
+      .where(and(eq(ispEvents.linkId, linkId), lte(ispEvents.at, signal.at)))
+      .orderBy(...newest)
+      .limit(1);
+    if (before?.state === signal.state) {
+      await tx
+        .update(ispEvents)
+        .set({ repeats: before.repeats + 1, updatedAt: new Date() })
+        .where(eq(ispEvents.id, before.id));
+      return { changed: false, latest: false, was: null };
+    }
+    await tx.insert(ispEvents).values({ ...signal, companyId, linkId });
+
+    const [top] = await tx
+      .select()
+      .from(ispEvents)
+      .where(eq(ispEvents.linkId, linkId))
+      .orderBy(...newest)
+      .limit(1);
+    const latest = top!.at.getTime() <= signal.at.getTime();
+    if (latest) {
+      await tx
+        .update(ispLinks)
+        .set({ state: signal.state, stateSince: signal.at })
+        .where(eq(ispLinks.id, linkId));
+    }
+
+    // Everything since it was last known not to be down. No outage can reach back
+    // past that point, so nothing before it can have changed.
+    const [clear] = await tx
+      .select({ at: ispEvents.at })
+      .from(ispEvents)
+      .where(
+        and(eq(ispEvents.linkId, linkId), lt(ispEvents.at, signal.at), ne(ispEvents.state, "down")),
+      )
+      .orderBy(desc(ispEvents.at))
+      .limit(1);
+    const points = await tx
+      .select({ state: ispEvents.state, at: ispEvents.at })
+      .from(ispEvents)
+      .where(and(eq(ispEvents.linkId, linkId), clear ? gte(ispEvents.at, clear.at) : undefined))
+      .orderBy(asc(ispEvents.at), asc(ispEvents.createdAt));
+    const known = await tx
+      .select({
+        id: ispOutages.id,
+        startedAt: ispOutages.startedAt,
+        endedAt: ispOutages.endedAt,
+      })
+      .from(ispOutages)
+      .where(
+        and(
+          eq(ispOutages.linkId, linkId),
+          clear ? or(isNull(ispOutages.endedAt), gt(ispOutages.endedAt, clear.at)) : undefined,
+        ),
+      )
+      .orderBy(asc(ispOutages.startedAt));
+
+    // Matched by overlap, so what was written about an outage stays with it when its
+    // start or end turns out to be different.
+    const free = [...known];
+    for (const span of outageSpans(points as StatePoint[])) {
+      const match = free.findIndex(
+        (o) =>
+          (span.endedAt === null || o.startedAt <= span.endedAt) &&
+          (o.endedAt === null || o.endedAt >= span.startedAt),
+      );
+      if (match === -1) {
+        await tx.insert(ispOutages).values({ ...span, companyId, linkId });
+      } else {
+        const [outage] = free.splice(match, 1);
+        await tx
+          .update(ispOutages)
+          .set({ ...span, updatedAt: new Date() })
+          .where(eq(ispOutages.id, outage!.id));
+      }
+    }
+    return {
+      changed: true,
+      latest,
+      was: before ? { state: before.state as IspState, since: before.at } : null,
+    };
+  });
+}
+
+/** Each link's signals across a window, with the last one before it. */
+export async function pointsFor(
+  linkIds: string[],
+  from: Date,
+  to: Date,
+): Promise<Map<string, StatePoint[]>> {
+  const result = new Map<string, StatePoint[]>(linkIds.map((id) => [id, []]));
+  if (linkIds.length === 0) return result;
+  const columns = { linkId: ispEvents.linkId, state: ispEvents.state, at: ispEvents.at };
+  const opening = await db
+    .selectDistinctOn([ispEvents.linkId], columns)
+    .from(ispEvents)
+    .where(and(inArray(ispEvents.linkId, linkIds), lt(ispEvents.at, from)))
+    .orderBy(ispEvents.linkId, desc(ispEvents.at), desc(ispEvents.createdAt));
+  const inside = await db
+    .select(columns)
+    .from(ispEvents)
+    .where(and(inArray(ispEvents.linkId, linkIds), gte(ispEvents.at, from), lt(ispEvents.at, to)))
+    .orderBy(asc(ispEvents.at), asc(ispEvents.createdAt));
+  for (const row of [...opening, ...inside]) {
+    result.get(row.linkId)!.push({ state: row.state as IspState, at: row.at });
+  }
+  return result;
+}
+
+export async function recentEvents(linkId: string, limit: number) {
+  return db
+    .select({
+      id: ispEvents.id,
+      linkId: ispEvents.linkId,
+      state: ispEvents.state,
+      at: ispEvents.at,
+      source: ispEvents.source,
+      message: ispEvents.message,
+      repeats: ispEvents.repeats,
+      recordedByName: users.name,
+    })
+    .from(ispEvents)
+    .leftJoin(users, eq(users.id, ispEvents.recordedBy))
+    .where(eq(ispEvents.linkId, linkId))
+    .orderBy(desc(ispEvents.at), desc(ispEvents.createdAt))
+    .limit(limit);
+}
+
+const outageColumns = {
+  id: ispOutages.id,
+  linkId: ispOutages.linkId,
+  linkName: ispLinks.name,
+  provider: ispLinks.provider,
+  locationName: locations.name,
+  startedAt: ispOutages.startedAt,
+  endedAt: ispOutages.endedAt,
+  cause: ispOutages.cause,
+  srStatus: ispOutages.srStatus,
+  srNumber: ispOutages.srNumber,
+  srRaisedAt: ispOutages.srRaisedAt,
+  srRaisedByName: users.name,
+  providerContact: ispOutages.providerContact,
+  providerResponse: ispOutages.providerResponse,
+  resolution: ispOutages.resolution,
+  remarks: ispOutages.remarks,
+};
+
+/** Outages that began in a window, newest first. */
+export async function outagesBetween(
+  ctx: AuthContext,
+  companyId: string,
+  from: Date,
+  to: Date,
+  filter: IspFilter & { linkId?: string } = {},
+) {
+  return db
+    .select(outageColumns)
+    .from(ispOutages)
+    .innerJoin(ispLinks, eq(ispLinks.id, ispOutages.linkId))
+    .leftJoin(locations, eq(locations.id, ispLinks.locationId))
+    .leftJoin(users, eq(users.id, ispOutages.srRaisedBy))
+    .where(
+      and(
+        eq(ispOutages.companyId, companyId),
+        atSites(ctx, filter),
+        filter.linkId ? eq(ispOutages.linkId, filter.linkId) : undefined,
+        gte(ispOutages.startedAt, from),
+        lt(ispOutages.startedAt, to),
+      ),
+    )
+    .orderBy(desc(ispOutages.startedAt));
+}
+export type OutageRow = Awaited<ReturnType<typeof outagesBetween>>[number];
+
+export async function getOutage(
+  ctx: AuthContext,
+  companyId: string,
+  id: string,
+): Promise<OutageRow | null> {
+  const [row] = await db
+    .select(outageColumns)
+    .from(ispOutages)
+    .innerJoin(ispLinks, eq(ispLinks.id, ispOutages.linkId))
+    .leftJoin(locations, eq(locations.id, ispLinks.locationId))
+    .leftJoin(users, eq(users.id, ispOutages.srRaisedBy))
+    .where(and(eq(ispOutages.id, id), eq(ispOutages.companyId, companyId), atSites(ctx)));
+  return row ?? null;
+}
+
+export async function updateOutage(
+  id: string,
+  change: Partial<typeof ispOutages.$inferInsert>,
+): Promise<void> {
+  await db
+    .update(ispOutages)
+    .set({ ...change, updatedAt: new Date() })
+    .where(eq(ispOutages.id, id));
+}
+
+/** Outages still open since before `cutoff` that nobody has said anything about an SR for. */
+export async function openWithoutSr(companyId: string, cutoff: Date) {
+  return db
+    .select({ ...outageColumns, companyId: ispOutages.companyId })
+    .from(ispOutages)
+    .innerJoin(ispLinks, eq(ispLinks.id, ispOutages.linkId))
+    .leftJoin(locations, eq(locations.id, ispLinks.locationId))
+    .leftJoin(users, eq(users.id, ispOutages.srRaisedBy))
+    .where(
+      and(
+        eq(ispOutages.companyId, companyId),
+        isNull(ispOutages.endedAt),
+        isNull(ispOutages.srStatus),
+        isNull(ispOutages.srToldAt),
+        lte(ispOutages.startedAt, cutoff),
+      ),
+    );
+}
+
+/** Active links whose plan ends by `day`, once for each expiry date. */
+export async function expiringBy(companyId: string, from: string, day: string) {
+  return db
+    .select({
+      id: ispLinks.id,
+      name: ispLinks.name,
+      provider: ispLinks.provider,
+      planExpiry: ispLinks.planExpiry,
+    })
+    .from(ispLinks)
+    .where(
+      and(
+        eq(ispLinks.companyId, companyId),
+        eq(ispLinks.status, "active"),
+        gte(ispLinks.planExpiry, from),
+        lte(ispLinks.planExpiry, day),
+        sql`${ispLinks.expiryToldFor} IS DISTINCT FROM ${ispLinks.planExpiry}`,
+      ),
+    );
+}
+
+export async function markExpiryTold(id: string, day: string): Promise<void> {
+  await db.update(ispLinks).set({ expiryToldFor: day }).where(eq(ispLinks.id, id));
+}
+
+/** Every company with a link, for the scheduled work. */
+export async function companiesWithLinks(): Promise<string[]> {
+  return (await db.selectDistinct({ id: ispLinks.companyId }).from(ispLinks)).map((r) => r.id);
+}
+
+/** Each link's first signal and the last day already summarised. */
+// `isp_links.id` is written out: a query over one table names its columns bare, and a
+// bare `id` inside these subqueries would be the event's own.
+export async function summaryProgress(companyId: string) {
+  return db
+    .select({
+      id: ispLinks.id,
+      state: ispLinks.state,
+      stateSince: ispLinks.stateSince,
+      firstAt:
+        sql<Date | null>`(SELECT min(e.at) FROM isp_events e WHERE e.link_id = isp_links.id)`.mapWith(
+          ispEvents.at,
+        ),
+      lastDay: sql<
+        string | null
+      >`(SELECT max(d.day)::text FROM isp_daily d WHERE d.link_id = isp_links.id)`,
+    })
+    .from(ispLinks)
+    .where(and(eq(ispLinks.companyId, companyId), isNotNull(ispLinks.lastSignalAt)));
+}
+
+export async function saveDays(rows: (typeof ispDaily.$inferInsert)[]): Promise<void> {
+  if (rows.length === 0) return;
+  await db
+    .insert(ispDaily)
+    .values(rows)
+    .onConflictDoUpdate({
+      target: [ispDaily.linkId, ispDaily.day],
+      set: {
+        upSeconds: sql`excluded.up_seconds`,
+        downSeconds: sql`excluded.down_seconds`,
+        unknownSeconds: sql`excluded.unknown_seconds`,
+        outages: sql`excluded.outages`,
+        longestSeconds: sql`excluded.longest_seconds`,
+        updatedAt: new Date(),
+      },
+    });
+}
+
+/** The finished days of a span, with the link each belongs to. */
+export async function daysBetween(
+  ctx: AuthContext,
+  companyId: string,
+  from: string,
+  to: string,
+  filter: IspFilter = {},
+) {
+  return db
+    .select({
+      linkId: ispDaily.linkId,
+      day: ispDaily.day,
+      upSeconds: ispDaily.upSeconds,
+      downSeconds: ispDaily.downSeconds,
+      unknownSeconds: ispDaily.unknownSeconds,
+      outages: ispDaily.outages,
+      longestSeconds: ispDaily.longestSeconds,
+      name: ispLinks.name,
+      provider: ispLinks.provider,
+      slaPercent: ispLinks.slaPercent,
+      locationName: locations.name,
+    })
+    .from(ispDaily)
+    .innerJoin(ispLinks, eq(ispLinks.id, ispDaily.linkId))
+    .leftJoin(locations, eq(locations.id, ispLinks.locationId))
+    .where(
+      and(
+        eq(ispDaily.companyId, companyId),
+        atSites(ctx, filter),
+        gte(ispDaily.day, from),
+        lte(ispDaily.day, to),
+      ),
+    )
+    .orderBy(asc(ispDaily.day), asc(ispLinks.name));
+}
+export type DayRow = Awaited<ReturnType<typeof daysBetween>>[number];

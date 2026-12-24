@@ -16,6 +16,8 @@ import {
   type StorageBackend,
   UPLOAD_LIMITS,
   type AuthContext,
+  PERMISSIONS,
+  can,
 } from "@reportly/shared";
 
 import { AppError } from "@/core/errors.js";
@@ -30,6 +32,7 @@ import {
   insertAttachment,
 } from "@/features/attachments/repo.js";
 import { downlineUserIds } from "@/features/journal/hierarchy.js";
+import { outage as getOutage, requireIsp } from "@/features/isp/service.js";
 import { getReport } from "@/features/journal/service.js";
 import { getTask } from "@/features/tasks/service.js";
 import { companyOfCompletion, getCompletionById } from "@/features/routines/completion-repo.js";
@@ -37,12 +40,7 @@ import { companyOfCompletion, getCompletionById } from "@/features/routines/comp
 function serialize(row: AttachmentRowRaw): Attachment {
   return {
     id: row.id,
-    ownerType:
-      row.ownerType === "task"
-        ? "task"
-        : row.ownerType === "routine-completion"
-          ? "routine-completion"
-          : "report",
+    ownerType: row.ownerType as AttachmentOwnerType,
     ownerId: row.ownerId,
     filename: row.filename,
     contentType: row.contentType,
@@ -90,6 +88,21 @@ async function ownerOf(
       throw new AppError(404, ERROR_CODES.NOT_FOUND, "Completion not found");
     }
     return { companyId, authorId: completion.userId, locked: false };
+  }
+  if (ownerType === "isp-outage") {
+    const companyId = await requireIsp(ctx);
+    // Attachment permissions are about files, not about outages, so the link's own are
+    // asked for here.
+    if (!can(ctx, PERMISSIONS.ISP_VIEW)) {
+      throw new AppError(404, ERROR_CODES.NOT_FOUND, "Outage not found");
+    }
+    await getOutage(ctx, companyId, ownerId);
+    // An outage has no author. Whoever may write on it may change its files.
+    return {
+      companyId,
+      authorId: can(ctx, PERMISSIONS.ISP_LOG) ? ctx.userId : "",
+      locked: false,
+    };
   }
   const report = await getReport(ownerId, ctx);
   return {

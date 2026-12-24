@@ -15,6 +15,7 @@ import {
   closeMaintenanceQueue,
   createMaintenanceWorker,
   scheduleDailyLogReminders,
+  scheduleIspChecks,
   scheduleDeviceSync,
   scheduleLogRetention,
   scheduleNotificationPrune,
@@ -64,6 +65,7 @@ async function main(): Promise<void> {
   await scheduleQueueHealth();
   await scheduleDeviceSync();
   await scheduleDailyLogReminders();
+  await scheduleIspChecks();
 
   const routineAwardWorker = createRoutineAwardWorker();
   routineAwardWorker.on("failed", (job, err) => {

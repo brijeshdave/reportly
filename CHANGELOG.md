@@ -18,6 +18,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   can run daily. Names that differ are matched on their own tab, types can be created
   from categories, and devices Snipe-IT lacks can be removed. Off until a superadmin switches it on.
 
+- **Internet links.** Every ISP connection with its details, logged going up and down by a
+  webhook from Uptime Kuma, Power Automate or anything that can send a request. Outages
+  carry their SR, cause and files; each finished day is summed up; reminders cover a
+  missing SR and an expiring plan. Graphs, seven reports and a spreadsheet import. Off
+  until a superadmin switches it on.
 - **Storage log.** How full each volume on a NAS or server is, once a day: warnings at your
   own limits, a forecast of when it runs out, graphs and five reports. Off until a
   superadmin switches it on.

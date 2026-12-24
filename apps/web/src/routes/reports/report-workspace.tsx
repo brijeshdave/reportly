@@ -18,6 +18,7 @@ import {
   isPartSource,
   isPrintLogSource,
   isStorageLogSource,
+  isIspSource,
   sourceSupportsPerson,
   REPORT_SOURCE_LABELS,
   isShiftSource,
@@ -380,6 +381,7 @@ function ControlsPanel({
     parts: partsEnabled,
     printLog: printLogEnabled,
     storageLog: storageLogEnabled,
+    ispMonitoring: ispEnabled,
   } = useSuspenseQuery(sessionQuery).data.modules;
 
   const isJournal = definition.source === "journal";
@@ -437,6 +439,7 @@ function ControlsPanel({
               (partsEnabled || !isPartSource(s)) &&
               (printLogEnabled || !isPrintLogSource(s)) &&
               (storageLogEnabled || !isStorageLogSource(s)) &&
+              (ispEnabled || !isIspSource(s)) &&
               permissions.mayRead(s),
           ).map((s) => (
             <option key={s} value={s}>
@@ -685,6 +688,22 @@ function ControlsPanel({
               values={filterValues("deviceId")}
               onChange={(v) => setFilter("deviceId", v)}
               locationIds={filterValues("locationId")}
+            />
+          </FilterField>
+        </div>
+      ) : null}
+
+      {isIspSource(definition.source) ? (
+        <div className="flex flex-col gap-2 border-t border-border pt-3">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Filters
+          </h3>
+          <FilterField label="Location">
+            <MultiSelect
+              values={filterValues("locationId")}
+              onChange={(v) => setFilter("locationId", v)}
+              options={idOpts(locations.data)}
+              placeholder="Any location"
             />
           </FilterField>
         </div>

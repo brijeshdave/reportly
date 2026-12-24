@@ -1,0 +1,438 @@
+// Author: Brijesh Dave <https://github.com/brijeshdave>
+// Internet links end to end: who may call the webhook and what it can do, what late and
+// repeated signals make, and that nobody is shown a password by accident.
+import { addDays } from "@reportly/shared";
+import { eq } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+import { API_PREFIX, buildApp } from "@/core/app.js";
+import { resetSuperadmin } from "@/core/auth/reset-superadmin.js";
+import { db } from "@/core/db/index.js";
+import {
+  auditEvents,
+  groupRoles,
+  groupUsers,
+  groups,
+  ispDaily,
+  ispEvents,
+  ispLinks,
+  ispOutages,
+  roles,
+  users,
+} from "@/core/db/schema.js";
+import { getNotificationQueue } from "@/core/queue/notifications.js";
+import { startOfDayIn, timezoneFor, todayFor } from "@/core/timezone.js";
+import { parseCsv } from "@/features/isp/import-parse.js";
+import { runIspChecks } from "@/features/isp/service.js";
+import { resetDb } from "../../../../test/reset-db.js";
+
+const COMPANY = "11111111-1111-1111-1111-111111111111";
+const PASSWORD = "Str0ng!Passw0rd-77";
+const LOGIN = "pppoe-do-not-leak";
+const HOUR = 3_600_000;
+
+let app: Awaited<ReturnType<typeof buildApp>>;
+let admin: string;
+let editor: string;
+let linkId: string;
+let hook: { path: string; secret: string };
+let today: string;
+let midnight: Date;
+
+beforeAll(async () => {
+  app = await buildApp();
+  await app.ready();
+});
+afterAll(async () => {
+  await app.close();
+});
+
+async function signIn(email: string, password: string): Promise<string> {
+  const res = await app.inject({
+    method: "POST",
+    url: `${API_PREFIX}/auth/sign-in/email`,
+    payload: { email, password },
+  });
+  expect(res.statusCode, res.body).toBe(200);
+  const raw = res.headers["set-cookie"];
+  return (Array.isArray(raw) ? raw : [String(raw)]).map((c) => c.split(";")[0]).join("; ");
+}
+
+function as(cookie: string, method: string, url: string, payload?: unknown) {
+  return app.inject({
+    method: method as "GET",
+    url: `${API_PREFIX}${url}`,
+    headers: { cookie, "x-company-id": COMPANY },
+    payload: payload as object,
+  });
+}
+
+/** What a monitoring tool does: no cookie, no company, only the secret. */
+const call = (body: unknown, headers: Record<string, string> = {}, path = hook.path) =>
+  app.inject({
+    method: "POST",
+    url: `${API_PREFIX}${path}`,
+    headers: { authorization: `Bearer ${hook.secret}`, ...headers },
+    payload: body as object,
+  });
+const at = (time: Date) => time.toISOString();
+/** An instant yesterday, in the company's own day. */
+const yesterday = (hour: number) => new Date(midnight.getTime() - (24 - hour) * HOUR);
+
+const queued = async (type: string) =>
+  (await getNotificationQueue().getJobs(["waiting", "delayed"]))
+    .map((job) => job.data)
+    .filter((data) => data.type === type);
+
+beforeEach(async () => {
+  await resetDb();
+  admin = await signIn("admin@reportly.local", await resetSuperadmin());
+  await as(admin, "PUT", `/companies/${COMPANY}/features/ispMonitoring`, { enabled: true });
+  today = await todayFor(COMPANY);
+  midnight = startOfDayIn(today, await timezoneFor(COMPANY));
+  const made = await as(admin, "POST", "/isp/links", {
+    name: "HO Fibre",
+    provider: "Airtel",
+    monitorId: "10",
+    slaPercent: 99,
+    credentials: { pppoeUser: "ho@isp", pppoePassword: LOGIN },
+  });
+  expect(made.statusCode, made.body).toBe(201);
+  expect(made.body).not.toContain(LOGIN);
+  linkId = made.json().id;
+  const webhook = await as(admin, "POST", `/isp/links/${linkId}/webhook`);
+  expect(webhook.statusCode, webhook.body).toBe(201);
+  hook = webhook.json();
+
+  await as(admin, "POST", "/users", {
+    name: "Editor",
+    email: "editor@reportly.test",
+    username: "editor",
+    password: PASSWORD,
+  });
+  const [user] = await db
+    .update(users)
+    .set({ emailVerified: true, mustChangePassword: false })
+    .where(eq(users.email, "editor@reportly.test"))
+    .returning({ id: users.id });
+  await as(admin, "PUT", `/users/${user!.id}/companies`, { ids: [COMPANY] });
+  const [group] = await db.insert(groups).values({ name: "Network" }).returning();
+  const [role] = await db.select().from(roles).where(eq(roles.name, "Internet links editor"));
+  await db.insert(groupRoles).values({ groupId: group!.id, roleId: role!.id });
+  await db.insert(groupUsers).values({ groupId: group!.id, userId: user!.id });
+  editor = await signIn("editor@reportly.test", PASSWORD);
+  await getNotificationQueue().drain(true);
+});
+
+describe("the webhook", () => {
+  it("gives every refusal the same answer", async () => {
+    const wrong = await call({ status: "down" }, { authorization: "Bearer nope" });
+    const none = await call({ status: "down" }, { authorization: "" });
+    const unknown = await call({ status: "down" }, {}, `/isp/hook/${COMPANY}`);
+    await as(admin, "PUT", `/companies/${COMPANY}/features/ispMonitoring`, { enabled: false });
+    const off = await call({ status: "down" });
+    for (const res of [wrong, none, unknown, off]) {
+      expect(res.statusCode, res.body).toBe(401);
+      expect(res.json().error.message).toBe(wrong.json().error.message);
+    }
+    expect(await db.select().from(ispEvents)).toHaveLength(0);
+  });
+
+  it("does not take the secret from the address", async () => {
+    const res = await call(
+      { status: "down" },
+      { authorization: "" },
+      `${hook.path}?secret=${hook.secret}&key=${hook.secret}`,
+    );
+    expect(res.statusCode).toBe(401);
+  });
+
+  it("stores only a fingerprint, and stops the old secret when a new one is made", async () => {
+    const [row] = await db.select().from(ispLinks);
+    expect(JSON.stringify(row)).not.toContain(hook.secret);
+    expect(JSON.stringify(row)).not.toContain(LOGIN);
+    const next = (await as(admin, "POST", `/isp/links/${linkId}/webhook`)).json();
+    expect((await call({ status: "up" })).statusCode).toBe(401);
+    hook = next;
+    expect(
+      (await call({ status: "up" }, { authorization: "", "x-webhook-secret": next.secret })).json(),
+    ).toMatchObject({ recorded: true });
+    await as(admin, "DELETE", `/isp/links/${linkId}/webhook`);
+    expect((await call({ status: "up" })).statusCode).toBe(401);
+  });
+
+  it("answers Uptime Kuma's test button without recording anything", async () => {
+    const res = await call({ heartbeat: null, monitor: null, msg: "Testing" });
+    expect(res.json()).toMatchObject({ recorded: false });
+    expect(await db.select().from(ispEvents)).toHaveLength(0);
+  });
+
+  it("refuses a message about some other monitor", async () => {
+    const beat = (id: number) => ({ heartbeat: { status: 0, monitorID: id }, monitor: { id } });
+    const other = await call(beat(11));
+    expect(other.statusCode).toBe(400);
+    expect(other.json().error.message).toContain("monitor 11");
+    expect((await call(beat(10))).statusCode).toBe(200);
+  });
+
+  it("counts a repeat without a second outage, and tells people once each way", async () => {
+    await call({ status: "down", time: at(new Date(Date.now() - 30 * 60_000)) });
+    await call({ status: "down" });
+    await call({ status: "down" });
+    expect(await db.select().from(ispOutages)).toHaveLength(1);
+    expect((await db.select().from(ispEvents))[0]).toMatchObject({ repeats: 2 });
+    await call({ status: "up" });
+    await call({ status: "up" });
+    const [outage] = await db.select().from(ispOutages);
+    expect(outage!.endedAt).not.toBeNull();
+    expect(await queued("isp.down")).toHaveLength(1);
+    const back = await queued("isp.restored");
+    expect(back.map((n) => n.title)).toEqual(["HO Fibre is back"]);
+    expect(back[0]!.body).toContain("down for 30m");
+    expect((await as(editor, "GET", "/isp/links")).json()[0]).toMatchObject({ state: "up" });
+  });
+
+  it("opens one outage when the same news arrives many times at once", async () => {
+    await Promise.all(Array.from({ length: 8 }, () => call({ status: "down" })));
+    expect(await db.select().from(ispOutages)).toHaveLength(1);
+    expect(await queued("isp.down")).toHaveLength(1);
+  });
+
+  it("does not believe a clock that is ahead", async () => {
+    await call({ status: "down", time: at(new Date(Date.now() + 5 * HOUR)) });
+    const [event] = await db.select().from(ispEvents);
+    expect(event!.at.getTime()).toBeLessThanOrEqual(Date.now());
+    const old = await call({ status: "up", time: at(new Date(Date.now() - 40 * 24 * HOUR)) });
+    expect(old.statusCode).toBe(400);
+  });
+});
+
+describe("late signals and finished days", () => {
+  it("sums up yesterday, and again when something about it arrives late", async () => {
+    await call({ status: "up", time: at(yesterday(0)) });
+    await call({ status: "down", time: at(yesterday(10)) });
+    await call({ status: "up", time: at(yesterday(12)) });
+    await db.delete(ispDaily);
+    await runIspChecks();
+    const day = async () => (await db.select().from(ispDaily))[0];
+    expect(await day()).toMatchObject({
+      day: addDays(today, -1),
+      upSeconds: 22 * 3600,
+      downSeconds: 2 * 3600,
+      unknownSeconds: 0,
+      outages: 1,
+    });
+
+    const [outage] = await db.select().from(ispOutages);
+    await as(editor, "PUT", `/isp/outages/${outage!.id}`, {
+      cause: "power",
+      srStatus: "not-needed",
+    });
+    // It had in fact come back at eleven. Told of now, a day late.
+    await getNotificationQueue().drain(true);
+    await call({ status: "up", time: at(yesterday(11)) });
+    expect(await day()).toMatchObject({ downSeconds: 3600, outages: 1 });
+    const list = await db.select().from(ispOutages);
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ id: outage!.id, cause: "power", endedAt: yesterday(11) });
+    expect(await queued("isp.restored")).toHaveLength(0);
+  });
+
+  it("splits an outage at midnight between the two days", async () => {
+    await call({ status: "up", time: at(yesterday(0)) });
+    await call({ status: "down", time: at(yesterday(23)) });
+    await runIspChecks();
+    expect((await db.select().from(ispDaily))[0]).toMatchObject({ downSeconds: 3600, outages: 1 });
+    expect(await db.select().from(ispDaily)).toHaveLength(1);
+  });
+});
+
+describe("dealing with an outage", () => {
+  it("chases a missing SR once, and not when it is not needed", async () => {
+    await call({ status: "down", time: at(new Date(Date.now() - 40 * 60_000)) });
+    await runIspChecks();
+    await runIspChecks();
+    expect((await queued("isp.no-sr")).map((n) => n.title)).toEqual([
+      "HO Fibre is still down and has no SR",
+    ]);
+  });
+
+  it("records the SR, who raised it, and lets go when it is taken back", async () => {
+    await call({ status: "down", time: at(new Date(Date.now() - 40 * 60_000)) });
+    const url = `/isp/outages/${(await db.select().from(ispOutages))[0]!.id}`;
+    const missing = await as(editor, "PUT", url, { cause: null, srStatus: "raised" });
+    expect(missing.json().error.fields.srRaisedAt).toBe("When was it raised?");
+    const saved = await as(editor, "PUT", url, {
+      cause: "fibre-cut",
+      srStatus: "raised",
+      srNumber: "SR-1",
+      srRaisedAt: at(new Date(Date.now() - 20 * 60_000)),
+      providerResponse: "Splicing",
+    });
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect(saved.json()).toMatchObject({ srNumber: "SR-1", srRaisedByName: "Editor" });
+    await runIspChecks();
+    expect(await queued("isp.no-sr")).toHaveLength(0);
+    const taken = await as(editor, "PUT", url, { cause: null, srStatus: null });
+    expect(taken.json()).toMatchObject({ srNumber: null, srRaisedByName: null });
+  });
+
+  it("agrees between the graphs and every report", async () => {
+    await call({ status: "up", time: at(yesterday(0)) });
+    await call({ status: "down", time: at(yesterday(10)) });
+    const [outage] = await db.select().from(ispOutages);
+    await call({ status: "up", time: at(yesterday(12)) });
+    await as(editor, "PUT", `/isp/outages/${outage!.id}`, {
+      cause: "provider",
+      srStatus: "raised",
+      srNumber: "SR-7",
+      srRaisedAt: at(new Date(yesterday(10).getTime() + HOUR / 2)),
+    });
+    await runIspChecks();
+    const from = addDays(today, -1);
+    const summary = (await as(editor, "GET", `/isp/summary?from=${from}&to=${today}`)).json();
+    expect(summary).toMatchObject({
+      downMinutes: 120,
+      outages: 1,
+      withoutSr: 0,
+      downByLink: [{ label: "HO Fibre", value: 120 }],
+      byCause: [{ label: "Fault at the provider", value: 1 }],
+    });
+    expect(summary.uptime).toBeCloseTo((22 / 24) * 100);
+    expect(summary.byHour[10]).toEqual({ label: "10", value: 1 });
+
+    const run = async (source: string) => {
+      const res = await as(admin, "POST", "/reports/run", {
+        definition: {
+          source,
+          range: "custom",
+          from: at(yesterday(0)),
+          to: at(new Date(midnight.getTime() + 24 * HOUR)),
+          grouping: "none",
+          filters: {},
+        },
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      return res.json().groups[0].rows.map((r: { cells: object }) => r.cells);
+    };
+    const same = { uptime: "91.67%", downtime: "2h", outages: "1" };
+    expect((await run("isp_uptime"))[0]).toMatchObject(same);
+    expect((await run("isp_daily"))[0]).toMatchObject(same);
+    expect((await run("isp_providers"))[0]).toMatchObject({ ...same, averageSrToFix: "1h 30m" });
+    expect((await run("isp_sla"))[0]).toMatchObject({ slaTarget: "99%", slaMet: "Missed" });
+    expect((await run("isp_sr"))[0]).toMatchObject({ srDelay: "30m", srToFix: "1h 30m" });
+    expect((await run("isp_outages"))[0]).toMatchObject({ lasted: "2h", srNumber: "SR-7" });
+    expect((await run("isp_sites"))[0]).toMatchObject({ noLink: "2h", outages: "1" });
+  });
+});
+
+describe("the register", () => {
+  it("shows login details only to somebody who may see them, and notes each look", async () => {
+    const url = `/isp/links/${linkId}/credentials`;
+    expect((await as(editor, "GET", url)).statusCode).toBe(403);
+    expect((await as(admin, "GET", url)).json()).toMatchObject({ pppoePassword: LOGIN });
+    // Changing one leaves the others.
+    await as(admin, "PUT", `/isp/links/${linkId}`, {
+      name: "HO Fibre",
+      provider: "Airtel",
+      credentials: { notes: "Ask for Ravi" },
+    });
+    expect((await as(admin, "GET", url)).json()).toEqual({
+      pppoeUser: "ho@isp",
+      pppoePassword: LOGIN,
+      notes: "Ask for Ravi",
+    });
+    const audit = JSON.stringify(await db.select().from(auditEvents));
+    expect(audit).toContain("isp.credentials.view");
+    expect(audit).not.toContain(LOGIN);
+    expect(audit).not.toContain("Ravi");
+  });
+
+  it("closes a discontinued link without calling it down", async () => {
+    await call({ status: "down", time: at(new Date(Date.now() - HOUR)) });
+    const res = await as(admin, "PUT", `/isp/links/${linkId}`, {
+      name: "HO Fibre",
+      provider: "Airtel",
+      status: "discontinued",
+    });
+    expect(res.json()).toMatchObject({ state: "unknown", webhookSetAt: null });
+    expect((await call({ status: "up" })).statusCode).toBe(401);
+    expect((await db.select().from(ispOutages))[0]!.endedAt).not.toBeNull();
+  });
+
+  it("warns of an expiring plan once for each date", async () => {
+    const renew = (planExpiry: string) =>
+      as(admin, "PUT", `/isp/links/${linkId}`, {
+        name: "HO Fibre",
+        provider: "Airtel",
+        planExpiry,
+      });
+    await renew(addDays(today, 5));
+    await runIspChecks();
+    await runIspChecks();
+    expect((await queued("isp.expiring")).map((n) => n.title)).toEqual([
+      "HO Fibre expires in 5 days",
+    ]);
+    await renew(addDays(today, 6));
+    await runIspChecks();
+    expect(await queued("isp.expiring")).toHaveLength(2);
+  });
+
+  it("imports this company's rows, leaves the others, and changes nothing if one is wrong", async () => {
+    const send = async (csv: string) => {
+      const boundary = "----x";
+      return app.inject({
+        method: "POST",
+        url: `${API_PREFIX}/isp/links/import`,
+        headers: {
+          cookie: admin,
+          "x-company-id": COMPANY,
+          "content-type": `multipart/form-data; boundary=${boundary}`,
+        },
+        payload:
+          `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="a.csv"\r\n` +
+          `Content-Type: text/csv\r\n\r\n${csv}\r\n--${boundary}--\r\n`,
+      });
+    };
+    const head = "Title,Company,Location,ISP Provider,Bandwidth (Mbps),LAN GW,PPPoE Password,Notes";
+    const bad = await send(
+      `${head}\nNew,Acme Corp,Nowhere,Jio,fast,,,\nOther,Acme Corp,,Jio,100,,,`,
+    );
+    expect(bad.json().created).toBe(0);
+    expect(bad.json().problems.map((p: { message: string }) => p.message)).toEqual([
+      expect.stringContaining('No site is called "Nowhere"'),
+      'Bandwidth "fast" is not a number',
+    ]);
+    const good = await send(
+      `${head}\nHO Fibre,Acme Corp,,,300,10.0.0.1,,"two\nlines"\nNew,acme corp,,Jio,100,,,\nTheirs,Another Ltd,,Jio,30,,,`,
+    );
+    expect(good.json(), good.body).toEqual({ created: 1, updated: 1, skipped: 1, problems: [] });
+    const links = (await as(admin, "GET", "/isp/links")).json();
+    expect(links.map((l: { name: string }) => l.name).sort()).toEqual(["HO Fibre", "New"]);
+    expect(links.find((l: { name: string }) => l.name === "HO Fibre")).toMatchObject({
+      provider: "Airtel",
+      bandwidthMbps: 300,
+      details: { lanGateway: "10.0.0.1" },
+    });
+    expect((await as(admin, "GET", `/isp/links/${linkId}/credentials`)).json()).toMatchObject({
+      pppoePassword: LOGIN,
+      notes: "two\nlines",
+    });
+  });
+
+  it("keeps an outage's files to people who may see the outage", async () => {
+    await call({ status: "down" });
+    const [outage] = await db.select().from(ispOutages);
+    const url = `/isp/outages/${outage!.id}/attachments`;
+    expect((await as(editor, "GET", url)).statusCode).toBe(200);
+  });
+});
+
+it("reads the register's own headers", () => {
+  const { rows, problems } = parseCsv("Title,MonitorID,WAN CPE IP\nA,7,10.1.1.2\na,8,\n");
+  expect(rows[0]).toMatchObject({
+    cells: { name: "A", monitorId: "7" },
+    details: { wanIp: "10.1.1.2" },
+  });
+  expect(problems[0]?.message).toContain("already on line 2");
+});

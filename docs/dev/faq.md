@@ -94,6 +94,18 @@ so a database dump does not carry a usable one. Changing that secret means pasti
 the token again. Not covered: a scheduled run never deletes here, and nothing is ever
 written back.
 
+### How does an internet link's webhook stay safe?
+
+`POST /isp/hook/:id` is the one route that writes without a session. The id only says
+which link; a 256-bit secret in a header proves the caller, and only its SHA-256 is
+stored. A wrong secret, an unknown link, a discontinued one and a company with the
+feature off all get the same 401, so the route cannot be used to find links. It is
+rate limited by address and by link, and all it can do is say up or down.
+
+`isp_events` holds only changes of state. Outages and the daily summary
+(`features/isp/timeline.ts`) are derived from it, so a late signal just works them out
+again; an outage keeps its row, and so its SR, when its times move.
+
 ### How is the storage forecast worked out?
 
 `storageGrowth` in shared fits a straight line through the last 30 days of readings and

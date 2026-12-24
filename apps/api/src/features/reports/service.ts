@@ -59,6 +59,7 @@ import {
   isPartSource,
   isPrintLogSource,
   isStorageLogSource,
+  isIspSource,
   meanPages,
   sourceSupportsPerson,
   pagesAcross,
@@ -75,6 +76,8 @@ import { getEffectiveSetting } from "@/core/settings/service.js";
 import { timezoneFor } from "@/core/timezone.js";
 import { printLogReport } from "@/features/print-log/reports.js";
 import { requirePrintLog } from "@/features/print-log/service.js";
+import { ispReport } from "@/features/isp/reports.js";
+import { requireIsp } from "@/features/isp/service.js";
 import { storageLogReport } from "@/features/storage-log/reports.js";
 import { requireStorageLog } from "@/features/storage-log/service.js";
 import * as partsRepo from "@/features/reports/parts-repo.js";
@@ -237,8 +240,9 @@ export async function runReport(
                                       : isPartSource(definition.source)
                                         ? await runCartridges(ctx, definition, from, to)
                                         : isPrintLogSource(definition.source) ||
-                                            isStorageLogSource(definition.source)
-                                          ? await runDailyLog(ctx, definition, from, to)
+                                            isStorageLogSource(definition.source) ||
+                                            isIspSource(definition.source)
+                                          ? await runByDay(ctx, definition, from, to)
                                           : await runJournal(
                                               ctx,
                                               definition,
@@ -1719,17 +1723,21 @@ async function runPartHandling(
   return oneGroup("Who handles the cartridges", rows, PART_HANDLING_COLUMNS);
 }
 
-/** The daily logs' reports, in the days the company counts by. */
-async function runDailyLog(
+/** Reports kept by day: the daily logs and the internet links, in the company's own days. */
+async function runByDay(
   ctx: AuthContext,
   definition: ReportDefinition,
   from: Date,
   to: Date,
 ): Promise<SourceResult> {
-  const storage = isStorageLogSource(definition.source);
-  const companyId = await (storage ? requireStorageLog(ctx) : requirePrintLog(ctx));
+  const [requireFeature, report] = isIspSource(definition.source)
+    ? [requireIsp, ispReport]
+    : isStorageLogSource(definition.source)
+      ? [requireStorageLog, storageLogReport]
+      : [requirePrintLog, printLogReport];
+  const companyId = await requireFeature(ctx);
   const timeZone = await timezoneFor(companyId);
-  const { label, rows, columns } = await (storage ? storageLogReport : printLogReport)(
+  const { label, rows, columns } = await report(
     ctx,
     companyId,
     definition.source,

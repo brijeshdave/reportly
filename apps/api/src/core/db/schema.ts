@@ -2260,6 +2260,128 @@ export const storageReadings = pgTable(
   ],
 );
 
+/** An internet link: who provides it, how to reach them, and whether it is up now. */
+export const ispLinks = pgTable(
+  "isp_links",
+  {
+    id: idPk(),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    locationId: uuid("location_id").references(() => locations.id, { onDelete: "set null" }),
+    name: text("name").notNull(),
+    /** 'active' | 'discontinued'. */
+    status: text("status").notNull().default("active"),
+    provider: text("provider").notNull(),
+    linkType: text("link_type"),
+    /** 'primary' | 'backup'. */
+    priority: text("priority"),
+    bandwidthMbps: doublePrecision("bandwidth_mbps"),
+    connectionCode: text("connection_code"),
+    serviceId: text("service_id"),
+    circuitId: text("circuit_id"),
+    accountId: text("account_id"),
+    planExpiry: date("plan_expiry"),
+    /** The expiry date people were last told about, so each is only said once. */
+    expiryToldFor: date("expiry_told_for"),
+    slaPercent: doublePrecision("sla_percent"),
+    monthlyCost: doublePrecision("monthly_cost"),
+    monitorId: text("monitor_id"),
+    details: jsonb("details").$type<Record<string, string>>().notNull().default({}),
+    /** Login and notes, encrypted. See core/secret-box.ts. */
+    credentialsSealed: text("credentials_sealed"),
+    /** A SHA-256 of the webhook's secret. The secret itself is shown once and not kept. */
+    webhookHash: text("webhook_hash"),
+    webhookSetAt: timestamp("webhook_set_at", { withTimezone: true }),
+    /** 'up' | 'down' | 'unknown', as of its newest event. */
+    state: text("state").notNull().default("unknown"),
+    stateSince: timestamp("state_since", { withTimezone: true }),
+    lastSignalAt: timestamp("last_signal_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("isp_links_name_unique").on(t.companyId, sql`lower(${t.name})`)],
+);
+
+/** Each change of a link's state. The same thing said again only adds to `repeats`. */
+export const ispEvents = pgTable(
+  "isp_events",
+  {
+    id: idPk(),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    linkId: uuid("link_id")
+      .notNull()
+      .references(() => ispLinks.id, { onDelete: "cascade" }),
+    state: text("state").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull(),
+    /** 'webhook' | 'manual' | 'system'. */
+    source: text("source").notNull(),
+    message: text("message"),
+    repeats: integer("repeats").notNull().default(0),
+    recordedBy: text("recorded_by").references(() => users.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [index("isp_events_link_idx").on(t.linkId, t.at)],
+);
+
+/** One time a link was down, and what was done about it. */
+export const ispOutages = pgTable(
+  "isp_outages",
+  {
+    id: idPk(),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    linkId: uuid("link_id")
+      .notNull()
+      .references(() => ispLinks.id, { onDelete: "cascade" }),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    cause: text("cause"),
+    /** 'raised' | 'not-needed', or null while nobody has said. */
+    srStatus: text("sr_status"),
+    srNumber: text("sr_number"),
+    srRaisedAt: timestamp("sr_raised_at", { withTimezone: true }),
+    srRaisedBy: text("sr_raised_by").references(() => users.id, { onDelete: "set null" }),
+    providerContact: text("provider_contact"),
+    providerResponse: text("provider_response"),
+    resolution: text("resolution"),
+    remarks: text("remarks"),
+    /** When people were reminded that it has no SR. */
+    srToldAt: timestamp("sr_told_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    index("isp_outages_link_idx").on(t.linkId, t.startedAt),
+    index("isp_outages_company_idx").on(t.companyId, t.startedAt),
+  ],
+);
+
+/** One link, one finished day, worked out from its events and safe to work out again. */
+export const ispDaily = pgTable(
+  "isp_daily",
+  {
+    linkId: uuid("link_id")
+      .notNull()
+      .references(() => ispLinks.id, { onDelete: "cascade" }),
+    day: date("day").notNull(),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    upSeconds: integer("up_seconds").notNull(),
+    downSeconds: integer("down_seconds").notNull(),
+    unknownSeconds: integer("unknown_seconds").notNull(),
+    outages: integer("outages").notNull(),
+    longestSeconds: integer("longest_seconds").notNull(),
+    ...timestamps,
+  },
+  (t) => [
+    primaryKey({ name: "isp_daily_pk", columns: [t.linkId, t.day] }),
+    index("isp_daily_company_idx").on(t.companyId, t.day),
+  ],
+);
+
 /** Which days a daily log is expected on and when to chase it, one row per log. */
 export const dailyLogSettings = pgTable(
   "daily_log_settings",

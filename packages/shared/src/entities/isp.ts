@@ -1,0 +1,329 @@
+// Author: Brijesh Dave <https://github.com/brijeshdave>
+// Internet links: what each one is, whether it is up, and what was done when it was not.
+import { z } from "zod";
+
+import { logDaySchema } from "@/entities/print-log.js";
+
+export const ISP_LINK_STATUSES = ["active", "discontinued"] as const;
+export const ISP_PRIORITIES = ["primary", "backup"] as const;
+/** `unknown` is no signal yet. It counts as neither up nor down. */
+export const ISP_STATES = ["up", "down", "unknown"] as const;
+export type IspState = (typeof ISP_STATES)[number];
+
+/**
+ * What an ISP hands over that is only ever looked up, never worked with.
+ *
+ * One list, so the form, the import template and the page cannot drift apart.
+ */
+export const ISP_DETAIL_FIELDS = [
+  { key: "wanSubnet", label: "WAN subnet", header: "WAN Subnet", group: "Addresses" },
+  { key: "wanIp", label: "WAN CPE IP", header: "WAN CPE IP", group: "Addresses" },
+  { key: "wanGateway", label: "WAN gateway", header: "WAN CPE Gateway", group: "Addresses" },
+  { key: "lanSubnet", label: "LAN subnet", header: "LAN Subnet", group: "Addresses" },
+  { key: "lanIp", label: "LAN IP", header: "LAN IP Main", group: "Addresses" },
+  { key: "lanGateway", label: "LAN gateway", header: "LAN GW", group: "Addresses" },
+  { key: "mac", label: "Registered MAC", header: "MAC Registered", group: "Addresses" },
+  {
+    key: "bandwidthCap",
+    label: "Data limit",
+    header: "Bandwidth Capping",
+    group: "Account",
+  },
+  {
+    key: "registeredEmail",
+    label: "Registered email",
+    header: "Registered Email Primary",
+    group: "Account",
+  },
+  {
+    key: "registeredEmail2",
+    label: "Other registered email",
+    header: "Registered Email Alternate",
+    group: "Account",
+  },
+  {
+    key: "registeredMobile",
+    label: "Registered mobile",
+    header: "Registered Mobile Primary",
+    group: "Account",
+  },
+  {
+    key: "registeredMobile2",
+    label: "Other registered mobile",
+    header: "Registered Mobile Alternate",
+    group: "Account",
+  },
+  {
+    key: "supportPhone",
+    label: "Support phone",
+    header: "Support Phone (Comma Separated)",
+    group: "Support",
+  },
+  {
+    key: "supportEmail",
+    label: "Support email",
+    header: "Support Emails (Comma Separated)",
+    group: "Support",
+  },
+  { key: "supportPortal", label: "Support portal", header: "Support Portal", group: "Support" },
+  { key: "srBase", label: "How to raise an SR", header: "SR Base", group: "Support" },
+  { key: "rmName", label: "Relationship manager", header: "RM Name", group: "Support" },
+  { key: "rmMobile", label: "Manager's mobile", header: "RM Mobile", group: "Support" },
+  { key: "rmEmail", label: "Manager's email", header: "RM Email", group: "Support" },
+  { key: "smName", label: "Service manager", header: "SM Name", group: "Support" },
+  { key: "smMobile", label: "Service manager's mobile", header: "SM Mobile", group: "Support" },
+  { key: "smEmail", label: "Service manager's email", header: "SM Email", group: "Support" },
+] as const;
+export type IspDetailKey = (typeof ISP_DETAIL_FIELDS)[number]["key"];
+const DETAIL_KEYS = ISP_DETAIL_FIELDS.map((f) => f.key) as [IspDetailKey, ...IspDetailKey[]];
+
+const words = (max: number) => z.string().trim().max(max).nullable().default(null);
+
+/** Kept encrypted, and shown only to somebody who may see them. */
+export const ispCredentialsSchema = z.object({
+  pppoeUser: z.string().trim().max(200).nullable(),
+  pppoePassword: z.string().max(200).nullable(),
+  /** Here because people write passwords in notes. */
+  notes: z.string().trim().max(4000).nullable(),
+});
+export type IspCredentials = z.infer<typeof ispCredentialsSchema>;
+
+export const saveIspLinkSchema = z.object({
+  name: z.string().trim().min(1, "Name the link.").max(120),
+  locationId: z.guid().nullable().default(null),
+  status: z.enum(ISP_LINK_STATUSES).default("active"),
+  provider: z.string().trim().min(1, "Who provides it?").max(120),
+  linkType: words(60),
+  priority: z.enum(ISP_PRIORITIES).nullable().default(null),
+  bandwidthMbps: z
+    .number({ message: "Type a number." })
+    .positive("More than zero.")
+    .max(1_000_000)
+    .nullable()
+    .default(null),
+  connectionCode: words(120),
+  serviceId: words(120),
+  circuitId: words(120),
+  accountId: words(120),
+  planExpiry: logDaySchema.nullable().default(null),
+  slaPercent: z
+    .number({ message: "Type a number." })
+    .min(1)
+    .max(100, "100 at most.")
+    .nullable()
+    .default(null),
+  monthlyCost: z.number({ message: "Type a number." }).min(0).nullable().default(null),
+  /** The number a monitoring tool knows it by, checked against what it sends. */
+  monitorId: words(60),
+  details: z.partialRecord(z.enum(DETAIL_KEYS), z.string().trim().max(500)).default({}),
+  /** Only what is sent is changed; null clears it. */
+  credentials: ispCredentialsSchema.partial().optional(),
+});
+export type SaveIspLink = z.input<typeof saveIspLinkSchema>;
+export type IspLinkInput = z.output<typeof saveIspLinkSchema>;
+
+export const ispLinkSchema = saveIspLinkSchema.omit({ credentials: true }).extend({
+  id: z.string(),
+  locationName: z.string().nullable(),
+  hasCredentials: z.boolean(),
+  state: z.enum(ISP_STATES),
+  stateSince: z.string().nullable(),
+  lastSignalAt: z.string().nullable(),
+  webhookSetAt: z.string().nullable(),
+});
+export type IspLink = z.output<typeof ispLinkSchema>;
+
+/** Shown once. Only a fingerprint of the secret is stored. */
+export const ispWebhookSchema = z.object({ path: z.string(), secret: z.string() });
+export type IspWebhook = z.infer<typeof ispWebhookSchema>;
+
+export const recordSignalSchema = z.object({
+  state: z.enum(["up", "down"]),
+  at: z.iso.datetime({ offset: true, message: "Pick a time." }),
+  message: words(500),
+});
+export type RecordSignal = z.input<typeof recordSignalSchema>;
+
+export const ispEventSchema = z.object({
+  id: z.string(),
+  linkId: z.string(),
+  state: z.enum(ISP_STATES),
+  at: z.string(),
+  source: z.enum(["webhook", "manual", "system"]),
+  message: z.string().nullable(),
+  /** How many more times the same thing was said before it changed. */
+  repeats: z.number().int(),
+  recordedByName: z.string().nullable(),
+});
+export type IspEvent = z.infer<typeof ispEventSchema>;
+
+export const ISP_CAUSES = [
+  "provider",
+  "fibre-cut",
+  "power",
+  "our-equipment",
+  "planned",
+  "billing",
+  "other",
+] as const;
+export type IspCause = (typeof ISP_CAUSES)[number];
+export const ISP_CAUSE_LABELS: Record<IspCause, string> = {
+  provider: "Fault at the provider",
+  "fibre-cut": "Fibre or cable cut",
+  power: "Power",
+  "our-equipment": "Our own equipment",
+  planned: "Planned work",
+  billing: "Billing or plan expired",
+  other: "Something else",
+};
+
+export const SR_STATUSES = ["raised", "not-needed"] as const;
+export type SrStatus = (typeof SR_STATUSES)[number];
+
+export const updateOutageSchema = z
+  .object({
+    cause: z.enum(ISP_CAUSES).nullable(),
+    srStatus: z.enum(SR_STATUSES).nullable(),
+    srNumber: words(120),
+    srRaisedAt: z.iso.datetime({ offset: true, message: "Pick a time." }).nullable().default(null),
+    providerContact: words(200),
+    providerResponse: words(2000),
+    resolution: words(2000),
+    remarks: words(2000),
+  })
+  .refine((v) => v.srStatus !== "raised" || v.srRaisedAt !== null, {
+    message: "When was it raised?",
+    path: ["srRaisedAt"],
+  });
+export type UpdateOutage = z.input<typeof updateOutageSchema>;
+
+export const ispOutageSchema = z.object({
+  id: z.string(),
+  linkId: z.string(),
+  linkName: z.string(),
+  provider: z.string(),
+  locationName: z.string().nullable(),
+  startedAt: z.string(),
+  /** Null while it is still down. */
+  endedAt: z.string().nullable(),
+  minutes: z.number().int(),
+  cause: z.enum(ISP_CAUSES).nullable(),
+  srStatus: z.enum(SR_STATUSES).nullable(),
+  srNumber: z.string().nullable(),
+  srRaisedAt: z.string().nullable(),
+  srRaisedByName: z.string().nullable(),
+  providerContact: z.string().nullable(),
+  providerResponse: z.string().nullable(),
+  resolution: z.string().nullable(),
+  remarks: z.string().nullable(),
+});
+export type IspOutage = z.infer<typeof ispOutageSchema>;
+
+const pointSchema = z.object({ label: z.string(), value: z.number() });
+export const ispSummarySchema = z.object({
+  /** Over the days finished in the span. Null where nothing was monitored. */
+  uptime: z.number().nullable(),
+  downMinutes: z.number().int(),
+  outages: z.number().int(),
+  /** Outages somebody said nothing about: no SR, and not marked as not needing one. */
+  withoutSr: z.number().int(),
+  daily: z.array(pointSchema),
+  downByLink: z.array(pointSchema),
+  downByProvider: z.array(pointSchema),
+  byCause: z.array(pointSchema),
+  /** Always 24, midnight first, in the company's time zone. */
+  byHour: z.array(pointSchema),
+});
+export type IspSummary = z.infer<typeof ispSummarySchema>;
+
+export const ispAlertsSchema = z.object({
+  /** Minutes down with no SR before people are told. Null never does. */
+  srAfterMinutes: z.number().int().min(5).max(1440).nullable().default(30),
+  /** Days before a plan expires to say so. Null never does. */
+  expiryNoticeDays: z.number().int().min(1).max(90).nullable().default(30),
+});
+export type IspAlerts = z.infer<typeof ispAlertsSchema>;
+
+export type ParsedSignal =
+  | {
+      kind: "signal";
+      state: "up" | "down";
+      at: Date | null;
+      message: string | null;
+      monitorId: string | null;
+    }
+  | { kind: "ignored"; reason: string }
+  | { kind: "invalid"; reason: string };
+
+const UP = ["up", "online", "ok", "restored", "recovered", "resolved", "1", "true"];
+const DOWN = ["down", "offline", "failed", "failure", "critical", "0", "false"];
+
+const asText = (value: unknown): string | null =>
+  typeof value === "string" || typeof value === "number" || typeof value === "boolean"
+    ? String(value).trim() || null
+    : null;
+
+/** A time as tools write it: ISO, or without a zone, which is taken as UTC. */
+function readTime(value: unknown): Date | null | "bad" {
+  if (value === undefined || value === null || value === "") return null;
+  if (typeof value === "number") {
+    return new Date(value < 1e12 ? value * 1000 : value);
+  }
+  if (typeof value !== "string") return "bad";
+  const zoned = /(z|[+-]\d{2}:?\d{2})$/i.test(value.trim());
+  const at = new Date(zoned ? value.trim() : `${value.trim().replace(" ", "T")}Z`);
+  return Number.isNaN(at.getTime()) ? "bad" : at;
+}
+
+/**
+ * Read what a monitoring tool sent.
+ *
+ * Two shapes: Uptime Kuma's own, and a plain `{ status, time, message }` that anything
+ * able to send a request can be told to write.
+ */
+export function parseSignal(body: unknown): ParsedSignal {
+  if (typeof body === "string") {
+    try {
+      return parseSignal(JSON.parse(body));
+    } catch {
+      return parseSignal({ status: body });
+    }
+  }
+  if (typeof body !== "object" || body === null) {
+    return { kind: "invalid", reason: 'Send JSON such as { "status": "down" }.' };
+  }
+  const data = body as Record<string, unknown>;
+
+  if ("heartbeat" in data) {
+    const beat = data.heartbeat as Record<string, unknown> | null;
+    if (!beat) return { kind: "ignored", reason: "A test message. The webhook works." };
+    if (beat.status !== 0 && beat.status !== 1) {
+      return { kind: "ignored", reason: "Neither up nor down: a retry or maintenance." };
+    }
+    const at = readTime(beat.time);
+    const monitor = data.monitor as Record<string, unknown> | null | undefined;
+    return {
+      kind: "signal",
+      state: beat.status === 1 ? "up" : "down",
+      at: at === "bad" ? null : at,
+      message: asText(beat.msg)?.slice(0, 500) ?? null,
+      monitorId: asText(monitor?.id) ?? asText(beat.monitorID),
+    };
+  }
+
+  const word = asText(data.status ?? data.state)?.toLowerCase();
+  if (!word) return { kind: "invalid", reason: 'Say "status": "up" or "status": "down".' };
+  if (word === "test") return { kind: "ignored", reason: "A test message. The webhook works." };
+  const state = UP.includes(word) ? "up" : DOWN.includes(word) ? "down" : null;
+  if (!state) return { kind: "invalid", reason: `"${word.slice(0, 40)}" is not up or down.` };
+  const at = readTime(data.time ?? data.at);
+  if (at === "bad")
+    return { kind: "invalid", reason: "That time could not be read. Use ISO 8601." };
+  return {
+    kind: "signal",
+    state,
+    at,
+    message: asText(data.message)?.slice(0, 500) ?? null,
+    monitorId: asText(data.monitorId),
+  };
+}
