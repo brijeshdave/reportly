@@ -396,6 +396,28 @@ export const NOTIFICATION_TYPES: readonly NotificationTypeDef[] = [
     permission: "print-log:log",
     defaultChannels: DEFAULT_INAPP,
   },
+  {
+    type: "storage-log.missing",
+    lane: "action",
+    category: "devices",
+    label: "Storage figures still to record today",
+    description: "The hour set for the storage log came and some volumes had no figure yet.",
+    audience: "operators",
+    permission: "storage-log:log",
+    defaultChannels: DEFAULT_INAPP,
+  },
+  {
+    type: "storage-log.threshold",
+    lane: "action",
+    category: "devices",
+    label: "A volume is filling up",
+    description: "A storage volume went past its warning or critical limit.",
+    audience: "operators",
+    permission: "storage-log:log",
+    // Often one person records it and looks after it; they still need the reminder.
+    includeActor: true,
+    defaultChannels: INAPP_AND_EMAIL,
+  },
 
   // --- system ---
   {

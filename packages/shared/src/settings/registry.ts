@@ -1161,6 +1161,15 @@ export const PRINT_LOG_FEATURE: SettingDef<typeof featureSwitchSchema> = {
   description: "Whether printer page counters are recorded every day",
 };
 
+export const STORAGE_LOG_FEATURE: SettingDef<typeof featureSwitchSchema> = {
+  namespace: "devices",
+  key: "storageLog",
+  schema: featureSwitchSchema,
+  userOverridable: false,
+  companyOverridable: true,
+  description: "Whether the space used on storage volumes is recorded every day",
+};
+
 export const APPRAISAL_SETTINGS: SettingDef<typeof appraisalSettingsSchema> = {
   namespace: "reports",
   key: "appraisal",
@@ -1242,6 +1251,7 @@ export const ALL_SETTING_DEFS: readonly SettingDef[] = [
   DEVICE_ENTRY_FEATURE,
   DEVICE_SYNC_FEATURE,
   PRINT_LOG_FEATURE,
+  STORAGE_LOG_FEATURE,
   APPRAISAL_SETTINGS,
   REPORT_ENTRY_SETTINGS,
   POINTS_LOCK_SETTINGS,

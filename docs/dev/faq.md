@@ -94,6 +94,14 @@ so a database dump does not carry a usable one. Changing that secret means pasti
 the token again. Not covered: a scheduled run never deletes here, and nothing is ever
 written back.
 
+### How is the storage forecast worked out?
+
+`storageGrowth` in shared fits a straight line through the last 30 days of readings and
+returns GB a day; `daysToFull` divides what is free by it. Under a week, or under three
+readings, it returns nothing rather than a guess. Each reading stores the volume's size
+on that day, so an expansion never changes an old percentage. Every size is GB in the
+database and the API; a volume's unit is only for display.
+
 ### Where do a printer's pages come from?
 
 One table, `device_meter_readings`, whoever read the counter. A daily reading is a row

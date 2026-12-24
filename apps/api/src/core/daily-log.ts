@@ -1,20 +1,27 @@
 // Author: Brijesh Dave <https://github.com/brijeshdave>
 // When a daily log is expected and when to chase it, for every feature that has one.
 import {
+  type AuthContext,
   DEFAULT_DAILY_LOG,
   type DailyLogSettings,
+  ERROR_CODES,
+  LOG_BACKFILL_DAYS,
+  type Permission,
+  can,
   dailyLogSettingsSchema,
+  daysApart,
   isoWeekday,
 } from "@reportly/shared";
 import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 
 import { db } from "@/core/db/index.js";
 import { dailyLogSettings } from "@/core/db/schema.js";
+import { AppError } from "@/core/errors.js";
 import { logger } from "@/core/logger.js";
 import { isFeatureOn } from "@/core/settings/features.js";
 import { hourIn, timezoneFor, todayFor } from "@/core/timezone.js";
 
-export type DailyLog = "print";
+export type DailyLog = "print" | "storage";
 
 const row = (companyId: string, log: DailyLog) =>
   and(eq(dailyLogSettings.companyId, companyId), eq(dailyLogSettings.log, log));
@@ -88,3 +95,32 @@ export async function runDailyLogReminders(
   }
   return { checked };
 }
+
+/** Whether this person may enter readings for a day, and change one already there. */
+export function logRights(
+  ctx: AuthContext,
+  day: string,
+  today: string,
+  needs: { log: Permission; correct: Permission },
+) {
+  const correct = can(ctx, needs.correct);
+  const log = can(ctx, needs.log);
+  return {
+    open: day <= today && (correct || (log && daysApart(day, today) <= LOG_BACKFILL_DAYS)),
+    // Your own slip, the day you made it. After that it has been read by others.
+    editable: (readBy: string | null) => correct || (log && day === today && readBy === ctx.userId),
+  };
+}
+
+export function assertDayOpen(may: { open: boolean }): void {
+  if (may.open) return;
+  throw new AppError(
+    403,
+    ERROR_CODES.FORBIDDEN,
+    `Only somebody who may correct readings can fill in a day more than ${LOG_BACKFILL_DAYS} days ago`,
+  );
+}
+
+/** Everybody's view, for work no person asked for. */
+export const systemContext = (companyId: string): AuthContext =>
+  ({ companyId, isSuperadmin: true, locationIds: "all" }) as unknown as AuthContext;

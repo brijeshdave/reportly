@@ -212,6 +212,12 @@ export const REPORT_SOURCES = [
   "print_log_places",
   "print_log_monthly",
   "print_log_missed",
+  // The daily storage log: the readings, where each volume stands, and where it is going.
+  "storage_log_daily",
+  "storage_log_usage",
+  "storage_log_growth",
+  "storage_log_forecast",
+  "storage_log_missed",
 ] as const;
 export type ReportSource = (typeof REPORT_SOURCES)[number];
 
@@ -256,6 +262,11 @@ export const REPORT_VIEW_PERMISSION: Record<ReportSource, Permission> = {
   print_log_places: "reports:view:print_log_places",
   print_log_monthly: "reports:view:print_log_monthly",
   print_log_missed: "reports:view:print_log_missed",
+  storage_log_daily: "reports:view:storage_log_daily",
+  storage_log_usage: "reports:view:storage_log_usage",
+  storage_log_growth: "reports:view:storage_log_growth",
+  storage_log_forecast: "reports:view:storage_log_forecast",
+  storage_log_missed: "reports:view:storage_log_missed",
 };
 
 /**
@@ -324,6 +335,11 @@ export const REPORT_SCOPE: Record<ReportSource, ReportScopeShape> = {
   print_log_places: "place",
   print_log_monthly: "place",
   print_log_missed: "place",
+  storage_log_daily: "place",
+  storage_log_usage: "place",
+  storage_log_growth: "place",
+  storage_log_forecast: "place",
+  storage_log_missed: "place",
 };
 
 /** Every per-report key, for seeding a role that may read all of them. */
@@ -366,6 +382,11 @@ export const REPORT_SOURCE_LABELS: Record<ReportSource, string> = {
   print_log_places: "Print log — pages by site and department",
   print_log_monthly: "Print log — month by month",
   print_log_missed: "Print log — missed readings",
+  storage_log_daily: "Storage log — every reading",
+  storage_log_usage: "Storage log — how full each volume is",
+  storage_log_growth: "Storage log — growth by volume",
+  storage_log_forecast: "Storage log — days until full",
+  storage_log_missed: "Storage log — missed readings",
 };
 
 /** The sources that read the cartridges module, hidden where it is switched off. */
@@ -384,6 +405,10 @@ export const PART_SOURCES = [
 /** The daily printer log's reports, offered only where the company keeps one. */
 export function isPrintLogSource(source: ReportSource): boolean {
   return source.startsWith("print_log_");
+}
+/** The daily storage log's reports, offered only where the company keeps one. */
+export function isStorageLogSource(source: ReportSource): boolean {
+  return source.startsWith("storage_log_");
 }
 export function isPartSource(source: ReportSource): boolean {
   return (PART_SOURCES as readonly string[]).includes(source);
@@ -560,6 +585,7 @@ export const REPORT_DOMAINS = [
   "Routines",
   "Cartridges",
   "Print log",
+  "Storage log",
   "Workload",
 ] as const;
 export type ReportDomain = (typeof REPORT_DOMAINS)[number];
@@ -571,6 +597,7 @@ export function reportDomain(source: ReportSource): ReportDomain {
   if (source.startsWith("routine_")) return "Routines";
   if (isPartSource(source)) return "Cartridges";
   if (isPrintLogSource(source)) return "Print log";
+  if (isStorageLogSource(source)) return "Storage log";
   switch (source) {
     case "downtime":
       return "Downtime";
@@ -864,6 +891,19 @@ export const ALL_REPORT_COLUMN_LABELS: Record<string, string> = {
   readings: "Readings",
   share: "Share",
   printers: "Printers",
+  // The daily storage log.
+  volume: "Volume",
+  capacity: "Size",
+  percentFull: "Full",
+  free: "Free",
+  level: "Level",
+  asOf: "As of",
+  usedFirst: "Used at the start",
+  usedLast: "Used at the end",
+  grew: "Grew by",
+  growthPerDay: "Growth per day",
+  daysLeft: "Days until full",
+  fullOn: "Full on",
 };
 
 /**
@@ -908,6 +948,11 @@ export const MAX_CUSTOM_RANGE_DAYS: Record<ReportSource, number> = {
   print_log_places: 366,
   print_log_monthly: 366,
   print_log_missed: 366,
+  storage_log_daily: 366,
+  storage_log_usage: 366,
+  storage_log_growth: 366,
+  storage_log_forecast: 366,
+  storage_log_missed: 366,
   // A cartridge's life is measured in months, and the health reports are only
   // meaningful over enough tours to see a pattern.
   part_register: 366,
@@ -1133,6 +1178,64 @@ export const PRINT_LOG_MISSED_COLUMNS = [
   "department",
 ] as const;
 
+export const STORAGE_LOG_DAILY_COLUMNS = [
+  "day",
+  "device",
+  "volume",
+  "assetTag",
+  "site",
+  "department",
+  "used",
+  "capacity",
+  "percentFull",
+  "readBy",
+  "note",
+] as const;
+export const STORAGE_LOG_USAGE_COLUMNS = [
+  "device",
+  "volume",
+  "assetTag",
+  "site",
+  "department",
+  "used",
+  "capacity",
+  "free",
+  "percentFull",
+  "level",
+  "asOf",
+] as const;
+export const STORAGE_LOG_GROWTH_COLUMNS = [
+  "device",
+  "volume",
+  "assetTag",
+  "site",
+  "department",
+  "usedFirst",
+  "usedLast",
+  "grew",
+  "growthPerDay",
+] as const;
+export const STORAGE_LOG_FORECAST_COLUMNS = [
+  "device",
+  "volume",
+  "assetTag",
+  "site",
+  "department",
+  "used",
+  "capacity",
+  "growthPerDay",
+  "daysLeft",
+  "fullOn",
+] as const;
+export const STORAGE_LOG_MISSED_COLUMNS = [
+  "day",
+  "device",
+  "volume",
+  "assetTag",
+  "site",
+  "department",
+] as const;
+
 export function columnsForSource(source: ReportSource): readonly string[] {
   if (source === "printer_pages") return PRINTER_PAGES_COLUMNS;
   if (source === "part_pages") return PART_PAGES_COLUMNS;
@@ -1160,6 +1263,11 @@ export function columnsForSource(source: ReportSource): readonly string[] {
   if (source === "print_log_places") return PRINT_LOG_PLACES_COLUMNS;
   if (source === "print_log_monthly") return PRINT_LOG_MONTHLY_COLUMNS;
   if (source === "print_log_missed") return PRINT_LOG_MISSED_COLUMNS;
+  if (source === "storage_log_daily") return STORAGE_LOG_DAILY_COLUMNS;
+  if (source === "storage_log_usage") return STORAGE_LOG_USAGE_COLUMNS;
+  if (source === "storage_log_growth") return STORAGE_LOG_GROWTH_COLUMNS;
+  if (source === "storage_log_forecast") return STORAGE_LOG_FORECAST_COLUMNS;
+  if (source === "storage_log_missed") return STORAGE_LOG_MISSED_COLUMNS;
   return REPORT_COLUMNS;
 }
 

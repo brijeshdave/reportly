@@ -10,6 +10,7 @@ import {
   boolean,
   customType,
   date,
+  doublePrecision,
   foreignKey,
   index,
   integer,
@@ -2205,6 +2206,58 @@ export const printLogPrinters = pgTable(
     ...timestamps,
   },
   (t) => [index("print_log_printers_company_idx").on(t.companyId)],
+);
+
+/** A volume on a NAS or a server whose use is recorded daily. Sizes are in GB. */
+export const storageVolumes = pgTable(
+  "storage_volumes",
+  {
+    id: idPk(),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    deviceId: uuid("device_id")
+      .notNull()
+      .references(() => devices.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    capacityGb: doublePrecision("capacity_gb").notNull(),
+    /** How people read it, 'GB' | 'TB'. The figures are GB either way. */
+    unit: text("unit").notNull(),
+    warnPercent: integer("warn_percent").notNull().default(80),
+    criticalPercent: integer("critical_percent").notNull().default(90),
+    since: date("since").notNull(),
+    /** Set when it is taken off the log. The row stays for its readings. */
+    removedAt: timestamp("removed_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    index("storage_volumes_company_idx").on(t.companyId),
+    uniqueIndex("storage_volumes_name_unique").on(t.deviceId, sql`lower(${t.name})`),
+  ],
+);
+
+/** One volume, one day. `capacityGb` is its size then, so growing it rewrites nothing. */
+export const storageReadings = pgTable(
+  "storage_readings",
+  {
+    id: idPk(),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    volumeId: uuid("volume_id")
+      .notNull()
+      .references(() => storageVolumes.id, { onDelete: "cascade" }),
+    logDay: date("log_day").notNull(),
+    usedGb: doublePrecision("used_gb").notNull(),
+    capacityGb: doublePrecision("capacity_gb").notNull(),
+    note: text("note"),
+    readBy: text("read_by").references(() => users.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    unique("storage_readings_day_unique").on(t.volumeId, t.logDay),
+    index("storage_readings_company_day_idx").on(t.companyId, t.logDay),
+  ],
 );
 
 /** Which days a daily log is expected on and when to chase it, one row per log. */

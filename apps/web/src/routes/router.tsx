@@ -119,6 +119,9 @@ const DeviceSyncPage = lazy(() =>
 const PrintLogPage = lazy(() =>
   import("@/routes/print-log/print-log-page.js").then((m) => ({ default: m.PrintLogPage })),
 );
+const StorageLogPage = lazy(() =>
+  import("@/routes/storage-log/storage-log-page.js").then((m) => ({ default: m.StorageLogPage })),
+);
 const SettingsPage = lazy(() =>
   import("@/routes/settings/settings-page.js").then((m) => ({ default: m.SettingsPage })),
 );
@@ -1013,6 +1016,17 @@ const printLogRoute = createRoute({
   },
 });
 
+const storageLogRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: "/storage-log",
+  validateSearch: tabSearch,
+  beforeLoad: requirePermission(PERMISSIONS.STORAGE_LOG_VIEW),
+  component: function StorageLogRoute() {
+    const { tab } = storageLogRoute.useSearch();
+    return <StorageLogPage tab={tab ?? "sheet"} />;
+  },
+});
+
 const featuresRoute = createRoute({
   getParentRoute: () => authedRoute,
   path: "/settings/features",
@@ -1201,6 +1215,7 @@ const routeTree = rootRoute.addChildren([
     featuresRoute,
     deviceSyncRoute,
     printLogRoute,
+    storageLogRoute,
     ssoRoute,
     logsRoute,
     backupsRoute,

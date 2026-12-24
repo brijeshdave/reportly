@@ -17,6 +17,7 @@ import {
   REPORT_SOURCES,
   isPartSource,
   isPrintLogSource,
+  isStorageLogSource,
   sourceSupportsPerson,
   REPORT_SOURCE_LABELS,
   isShiftSource,
@@ -375,8 +376,11 @@ function ControlsPanel({
   });
   // Whether this company uses the cartridges module, from the session — the same
   // fact the sidebar reads to decide whether the whole area exists.
-  const { parts: partsEnabled, printLog: printLogEnabled } =
-    useSuspenseQuery(sessionQuery).data.modules;
+  const {
+    parts: partsEnabled,
+    printLog: printLogEnabled,
+    storageLog: storageLogEnabled,
+  } = useSuspenseQuery(sessionQuery).data.modules;
 
   const isJournal = definition.source === "journal";
   // The two end-user reports read the journal, so every journal filter means
@@ -432,6 +436,7 @@ function ControlsPanel({
             (s) =>
               (partsEnabled || !isPartSource(s)) &&
               (printLogEnabled || !isPrintLogSource(s)) &&
+              (storageLogEnabled || !isStorageLogSource(s)) &&
               permissions.mayRead(s),
           ).map((s) => (
             <option key={s} value={s}>
@@ -654,7 +659,7 @@ function ControlsPanel({
         </>
       )}
 
-      {isPrintLogSource(definition.source) ? (
+      {isPrintLogSource(definition.source) || isStorageLogSource(definition.source) ? (
         <div className="flex flex-col gap-2 border-t border-border pt-3">
           <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             Filters
@@ -675,7 +680,7 @@ function ControlsPanel({
               placeholder="Any department"
             />
           </FilterField>
-          <FilterField label="Printer">
+          <FilterField label="Device">
             <DeviceFilter
               values={filterValues("deviceId")}
               onChange={(v) => setFilter("deviceId", v)}

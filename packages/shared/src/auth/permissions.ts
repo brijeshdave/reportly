@@ -244,6 +244,11 @@ export const PERMISSIONS = {
   REPORTS_VIEW_PRINT_LOG_PLACES: "reports:view:print_log_places",
   REPORTS_VIEW_PRINT_LOG_MONTHLY: "reports:view:print_log_monthly",
   REPORTS_VIEW_PRINT_LOG_MISSED: "reports:view:print_log_missed",
+  REPORTS_VIEW_STORAGE_LOG_DAILY: "reports:view:storage_log_daily",
+  REPORTS_VIEW_STORAGE_LOG_USAGE: "reports:view:storage_log_usage",
+  REPORTS_VIEW_STORAGE_LOG_GROWTH: "reports:view:storage_log_growth",
+  REPORTS_VIEW_STORAGE_LOG_FORECAST: "reports:view:storage_log_forecast",
+  REPORTS_VIEW_STORAGE_LOG_MISSED: "reports:view:storage_log_missed",
   REPORTS_MANAGE: "reports:manage",
 
   // The dedicated leaderboard page — the podium ranking of people by points earned.
@@ -351,6 +356,12 @@ export const PERMISSIONS = {
   PRINT_LOG_LOG: "print-log:log",
   PRINT_LOG_CORRECT: "print-log:correct",
   PRINT_LOG_MANAGE: "print-log:manage",
+
+  /** The daily storage log, split the same way as the print log. */
+  STORAGE_LOG_VIEW: "storage-log:view",
+  STORAGE_LOG_LOG: "storage-log:log",
+  STORAGE_LOG_CORRECT: "storage-log:correct",
+  STORAGE_LOG_MANAGE: "storage-log:manage",
 
   DOWNTIME_READ: "downtime:read",
   DOWNTIME_WRITE: "downtime:write",

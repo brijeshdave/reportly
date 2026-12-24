@@ -7,16 +7,16 @@ import {
   type PrintSheet,
   type PrintSheetRow,
   PERMISSIONS,
-  addDays,
   daysApart,
   formatDate,
 } from "@reportly/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, Printer, Trash2 } from "lucide-react";
+import { Printer, Trash2 } from "lucide-react";
 import { useState } from "react";
 
 import { usePermission } from "@/components/can.js";
 import { ConfirmDialog } from "@/components/confirm-dialog.js";
+import { DayNav } from "@/components/day-nav.js";
 import { ErrorAlert } from "@/components/ui/error-alert.js";
 import { Alert, Input, Spinner } from "@/components/ui/form.js";
 import { Badge, Button, Card, EmptyState } from "@/components/ui/primitives.js";
@@ -93,33 +93,7 @@ function Sheet({ sheet, onDay }: { sheet: PrintSheet; onDay: (day: string) => vo
   return (
     <div className="flex flex-col gap-4 pt-6">
       <div className="flex flex-wrap items-center gap-2">
-        <Button
-          variant="secondary"
-          size="sm"
-          aria-label="The day before"
-          onClick={() => onDay(addDays(sheet.day, -1))}
-        >
-          <ChevronLeft className="h-4 w-4" aria-hidden />
-        </Button>
-        <Input
-          type="date"
-          aria-label="Day"
-          className="w-44"
-          value={sheet.day}
-          max={sheet.today}
-          onChange={(e) => {
-            if (e.target.value) onDay(e.target.value);
-          }}
-        />
-        <Button
-          variant="secondary"
-          size="sm"
-          aria-label="The day after"
-          disabled={sheet.day >= sheet.today}
-          onClick={() => onDay(addDays(sheet.day, 1))}
-        >
-          <ChevronRight className="h-4 w-4" aria-hidden />
-        </Button>
+        <DayNav day={sheet.day} today={sheet.today} onDay={onDay} />
         <span className="text-sm text-muted-foreground">
           {done} of {sheet.rows.length} read
         </span>

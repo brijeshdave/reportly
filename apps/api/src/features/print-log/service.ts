@@ -5,21 +5,25 @@ import {
   type DayPrints,
   ERROR_CODES,
   type FieldErrors,
-  LOG_BACKFILL_DAYS,
   type LoggedPrinter,
   PERMISSIONS,
   type PrintSheet,
   type PrintSummary,
   type SavePrintSheet,
   addDays,
-  can,
   civilDay,
   daysApart,
   expectedDays,
   printsByDay,
 } from "@reportly/shared";
 
-import { getDailyLogSettings, runDailyLogReminders } from "@/core/daily-log.js";
+import {
+  assertDayOpen,
+  getDailyLogSettings,
+  logRights,
+  runDailyLogReminders,
+  systemContext,
+} from "@/core/daily-log.js";
 import { AppError } from "@/core/errors.js";
 import { isFeatureOn } from "@/core/settings/features.js";
 import { endOfDayIn, timezoneFor, todayFor } from "@/core/timezone.js";
@@ -28,7 +32,6 @@ import * as repo from "@/features/print-log/repo.js";
 
 const invalid = (message: string, fields?: FieldErrors) =>
   new AppError(400, ERROR_CODES.VALIDATION_ERROR, message, undefined, fields);
-const forbidden = (message: string) => new AppError(403, ERROR_CODES.FORBIDDEN, message);
 
 /** The caller's company, if it uses the print log. Off reads as not there at all. */
 export async function requirePrintLog(ctx: AuthContext): Promise<string> {
@@ -64,16 +67,11 @@ export async function removePrinter(
   await repo.removePrinter(companyId, deviceId);
 }
 
-/** Whether this person may enter readings for a day, and change one already there. */
-function rights(ctx: AuthContext, day: string, today: string) {
-  const correct = can(ctx, PERMISSIONS.PRINT_LOG_CORRECT);
-  const log = can(ctx, PERMISSIONS.PRINT_LOG_LOG);
-  return {
-    open: day <= today && (correct || (log && daysApart(day, today) <= LOG_BACKFILL_DAYS)),
-    // Your own slip, the day you made it. After that it has been read by others.
-    editable: (readBy: string | null) => correct || (log && day === today && readBy === ctx.userId),
-  };
-}
+const rights = (ctx: AuthContext, day: string, today: string) =>
+  logRights(ctx, day, today, {
+    log: PERMISSIONS.PRINT_LOG_LOG,
+    correct: PERMISSIONS.PRINT_LOG_CORRECT,
+  });
 
 /** When a reading for this day was taken: now, or the end of a day being filled in. */
 async function momentFor(companyId: string, day: string, today: string): Promise<Date> {
@@ -136,11 +134,7 @@ export async function saveSheet(
   const today = await todayFor(companyId);
   if (day > today) throw invalid("That day has not happened yet.");
   const may = rights(ctx, day, today);
-  if (!may.open) {
-    throw forbidden(
-      `Only somebody who may correct readings can fill in a day more than ${LOG_BACKFILL_DAYS} days ago`,
-    );
-  }
+  assertDayOpen(may);
 
   const known = new Map((await repo.listPrinters(ctx, companyId)).map((p) => [p.deviceId, p]));
   const ids = entries.map((e) => e.deviceId);
@@ -325,10 +319,6 @@ export async function summary(
     monthly: byPeriod(months, (day) => day.slice(0, 7)),
   };
 }
-
-/** Everybody's view, for work no person asked for. */
-const systemContext = (companyId: string): AuthContext =>
-  ({ companyId, isSuperadmin: true, locationIds: "all" }) as unknown as AuthContext;
 
 /** Tell the people who read printers which are still to do today. */
 async function remind(companyId: string, day: string): Promise<void> {

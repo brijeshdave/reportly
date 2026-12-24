@@ -14,6 +14,7 @@ import { getSystemSetting } from "@/core/settings/service.js";
 import { runDueSyncs } from "@/features/device-sync/service.js";
 import { pruneRead } from "@/features/notifications/repo.js";
 import { runPrintLogReminders } from "@/features/print-log/service.js";
+import { runStorageLogReminders } from "@/features/storage-log/service.js";
 import { runInactivitySweep } from "@/features/reminders/inactivity.js";
 import { pruneReminderMarks, runReminderSweep } from "@/features/reminders/service.js";
 
@@ -147,8 +148,9 @@ export function createMaintenanceWorker(): Worker {
         return;
       }
       if (job.name === DAILY_LOG_JOB) {
-        const result = await runPrintLogReminders();
-        logger.info({ feature: "maintenance", ...result }, "Daily log reminders completed");
+        const print = await runPrintLogReminders();
+        const storage = await runStorageLogReminders();
+        logger.info({ feature: "maintenance", print, storage }, "Daily log reminders completed");
         return;
       }
       if (job.name === QUEUE_HEALTH_JOB) {

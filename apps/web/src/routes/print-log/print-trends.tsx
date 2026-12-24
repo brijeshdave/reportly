@@ -1,19 +1,16 @@
 // Author: Brijesh Dave <https://github.com/brijeshdave>
 // What the printers have printed: by day, by month, by machine and by place.
-import { type ChartPoint, addDays, daysApart, formatDate } from "@reportly/shared";
+import { type ChartPoint, formatDate } from "@reportly/shared";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { FileText, Printer, TriangleAlert } from "lucide-react";
-import { useState } from "react";
 
 import { ChartFrame } from "@/components/charts/chart-frame.js";
 import { RankedBarChart, SingleTrendChart } from "@/components/charts/charts.js";
+import { SpanFilter, useSpan } from "@/components/span-filter.js";
 import { ErrorAlert } from "@/components/ui/error-alert.js";
-import { Alert, Input, Select, Spinner } from "@/components/ui/form.js";
 import { StatCard } from "@/components/ui/primitives.js";
-import { fetchLocations } from "@/services/locations.js";
 import { fetchPrintSummary } from "@/services/print-log.js";
 
-const today = () => new Date().toLocaleDateString("en-CA");
 const monthName = (key: string) =>
   new Date(`${key}-01T00:00:00Z`).toLocaleDateString(undefined, {
     month: "short",
@@ -22,19 +19,15 @@ const monthName = (key: string) =>
   });
 
 export function PrintTrends() {
-  const [to, setTo] = useState(today);
-  const [from, setFrom] = useState(() => addDays(today(), -29));
-  const [locationId, setLocationId] = useState("");
-  const locations = useQuery({ queryKey: ["locations"], queryFn: fetchLocations });
-  const usable = from <= to && daysApart(from, to) <= 366;
+  const span = useSpan();
+  const { from, to, locationId, label: window } = span;
   const summary = useQuery({
     queryKey: ["print-log", "summary", from, to, locationId],
     queryFn: () => fetchPrintSummary({ from, to, locationId: locationId || undefined }),
-    enabled: usable,
+    enabled: span.usable,
     placeholderData: keepPreviousData,
   });
   const data = summary.data;
-  const window = `${formatDate(from)} to ${formatDate(to)}`;
   const change =
     data && data.previousPages > 0
       ? Math.round(((data.pages - data.previousPages) / data.previousPages) * 100)
@@ -44,40 +37,7 @@ export function PrintTrends() {
 
   return (
     <div className="flex flex-col gap-4 pt-6">
-      <div className="flex flex-wrap items-center gap-2">
-        <Input
-          type="date"
-          aria-label="From"
-          className="w-44"
-          value={from}
-          max={to}
-          onChange={(e) => e.target.value && setFrom(e.target.value)}
-        />
-        <span className="text-sm text-muted-foreground">to</span>
-        <Input
-          type="date"
-          aria-label="To"
-          className="w-44"
-          value={to}
-          max={today()}
-          onChange={(e) => e.target.value && setTo(e.target.value)}
-        />
-        <Select
-          aria-label="Site"
-          className="w-48"
-          value={locationId}
-          onChange={(e) => setLocationId(e.target.value)}
-        >
-          <option value="">Every site</option>
-          {(locations.data ?? []).map((site) => (
-            <option key={site.id} value={site.id}>
-              {site.name}
-            </option>
-          ))}
-        </Select>
-        {summary.isFetching ? <Spinner /> : null}
-      </div>
-      {!usable ? <Alert tone="warning">Choose a span of a year or less.</Alert> : null}
+      <SpanFilter span={span} busy={summary.isFetching} />
       {summary.error ? <ErrorAlert error={summary.error} /> : null}
 
       {data ? (

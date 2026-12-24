@@ -617,6 +617,8 @@ Switching a feature off hides it from everyone at that company and deletes nothi
   [Snipe-IT sync](user/device-sync.md).
 - **Print log** (`devices.printLog`) — off by default. See
   [Print log](user/print-log.md).
+- **Storage log** (`devices.storageLog`) — off by default. See
+  [Storage log](user/storage-log.md).
 
 ---
 

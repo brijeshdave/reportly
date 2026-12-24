@@ -55,7 +55,8 @@ function emittedLinks(): { link: string; file: string }[] {
     for (const match of source.matchAll(/link:\s*(?:`([^`]+)`|"([^"]+)")/g)) {
       // A template literal's `${id}` stands in for a route parameter.
       const raw = (match[1] ?? match[2])!.replace(/\$\{[^}]+\}/g, "x");
-      out.push({ link: raw, file: file.slice(apiFeatures.length + 1) });
+      // `?tab=` picks a tab on the page. Only the page has to be declared.
+      out.push({ link: raw.split("?")[0]!, file: file.slice(apiFeatures.length + 1) });
     }
   }
   return out;

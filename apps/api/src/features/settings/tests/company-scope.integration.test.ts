@@ -84,6 +84,7 @@ describe("company settings", () => {
       deviceEntry: true,
       deviceSync: false,
       printLog: false,
+      storageLog: false,
     });
 
     await inject("PUT", `/companies/${DEMO_COMPANY_ID}/settings/parts/module`, {
@@ -94,8 +95,10 @@ describe("company settings", () => {
       deviceEntry: true,
       deviceSync: false,
       printLog: false,
+      storageLog: false,
       deviceSync: false,
       printLog: false,
+      storageLog: false,
     });
   });
 

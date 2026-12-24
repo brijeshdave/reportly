@@ -11,12 +11,19 @@ import {
   DEVICE_SYNC_FEATURE,
   PARTS_MODULE,
   PRINT_LOG_FEATURE,
+  STORAGE_LOG_FEATURE,
   type SettingDef,
   type partsModuleSchema,
   type featureSwitchSchema,
 } from "@/settings/registry.js";
 
-export const FEATURE_IDS = ["parts", "deviceEntry", "deviceSync", "printLog"] as const;
+export const FEATURE_IDS = [
+  "parts",
+  "deviceEntry",
+  "deviceSync",
+  "printLog",
+  "storageLog",
+] as const;
 export type FeatureId = (typeof FEATURE_IDS)[number];
 export const featureIdSchema = z.enum(FEATURE_IDS);
 
@@ -64,6 +71,14 @@ export const FEATURE_SWITCHES: readonly FeatureSwitch[] = [
     description:
       "Read the page counter of chosen printers once a day, with graphs and reports of what was printed.",
     nav: ["/print-log"],
+  },
+  {
+    id: "storageLog",
+    def: STORAGE_LOG_FEATURE,
+    label: "Storage log",
+    description:
+      "Record how full each volume on a NAS or server is once a day, with warnings, a forecast and reports.",
+    nav: ["/storage-log"],
   },
 ];
 

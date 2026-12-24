@@ -137,10 +137,16 @@ export function SingleTrendChart({
   data,
   name,
   labelOf,
+  unit = "",
+  max,
 }: {
   data: ChartPoint[];
   name: string;
   labelOf: (label: string) => string;
+  /** Written straight after each figure, so "%" or " GB". */
+  unit?: string;
+  /** The top of the axis, where there is a natural one. */
+  max?: number;
 }) {
   const dark = isDark();
   return (
@@ -150,13 +156,17 @@ export function SingleTrendChart({
         <XAxis dataKey="label" tickFormatter={labelOf} {...axisProps(dark)} minTickGap={24} />
         <YAxis
           allowDecimals={false}
-          tickFormatter={(value: number) => value.toLocaleString()}
+          domain={[0, max ?? "auto"]}
+          tickFormatter={(value: number) => `${value.toLocaleString()}${unit}`}
           {...axisProps(dark)}
         />
         <Tooltip
           {...tooltipProps(dark)}
           labelFormatter={(label) => labelOf(String(label))}
-          formatter={(value) => [Number(value).toLocaleString(), name]}
+          formatter={(value) => [
+            `${Number(value).toLocaleString(undefined, { maximumFractionDigits: 1 })}${unit}`,
+            name,
+          ]}
         />
         <Line
           type="linear"
