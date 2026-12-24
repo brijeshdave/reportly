@@ -183,6 +183,27 @@ describe("device sync", () => {
     expect((await byTag("OLD-1"))?.id).toBe(plain);
   });
 
+  it("still opens a run made before the newer counts existed", async () => {
+    assets = [hardware(1, "T-1", "From Snipe")];
+    const { id } = await preview();
+    const old = {
+      fetched: 1,
+      create: 1,
+      update: 0,
+      unchanged: 0,
+      missing: 0,
+      skip: 0,
+      unmatched: 0,
+    };
+    await db.update(deviceSyncRuns).set({ counts: old }).where(eq(deviceSyncRuns.id, id));
+    for (const url of ["/device-sync/runs", `/device-sync/runs/${id}`]) {
+      const res = await inject("GET", url);
+      expect(res.statusCode, res.body).toBe(200);
+      const [run] = [res.json()].flat();
+      expect(run.counts).toMatchObject({ create: 1, remove: 0, updateOnly: 0 });
+    }
+  });
+
   it("creates types from categories, which keep the cartridges their printers took", async () => {
     const [department] = await db
       .insert(departments)

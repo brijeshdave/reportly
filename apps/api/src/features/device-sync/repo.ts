@@ -11,6 +11,7 @@ import {
   type SyncName,
   type SyncRun,
   type SyncRunSummary,
+  syncCountsSchema,
 } from "@reportly/shared";
 import { type SQL, and, desc, eq, inArray, sql } from "drizzle-orm";
 
@@ -146,7 +147,8 @@ function toSummary(row: {
     ...row,
     status: row.status as SyncRunSummary["status"],
     trigger: row.trigger as SyncRunSummary["trigger"],
-    counts: { ...(row.counts as SyncCounts), remove: (row.counts as SyncCounts).remove ?? 0 },
+    // Parsed, so a run from before a count existed reads as having none of it.
+    counts: syncCountsSchema.parse(row.counts),
     createdAt: row.createdAt.toISOString(),
     appliedAt: row.appliedAt?.toISOString() ?? null,
   };
