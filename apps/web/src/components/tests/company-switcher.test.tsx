@@ -43,6 +43,7 @@ function session(over: Partial<Session>): Session {
       storageLog: false,
       ispMonitoring: false,
       packExport: false,
+      memos: false,
     },
     plannedWork: false,
     systemRoles: true,

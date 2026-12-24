@@ -87,6 +87,7 @@ describe("company settings", () => {
       storageLog: false,
       ispMonitoring: false,
       packExport: false,
+      memos: false,
     });
 
     await inject("PUT", `/companies/${DEMO_COMPANY_ID}/settings/parts/module`, {
@@ -100,11 +101,13 @@ describe("company settings", () => {
       storageLog: false,
       ispMonitoring: false,
       packExport: false,
+      memos: false,
       deviceSync: false,
       printLog: false,
       storageLog: false,
       ispMonitoring: false,
       packExport: false,
+      memos: false,
     });
   });
 

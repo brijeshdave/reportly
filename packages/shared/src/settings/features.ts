@@ -14,6 +14,7 @@ import {
   STORAGE_LOG_FEATURE,
   ISP_FEATURE,
   PACK_EXPORT_FEATURE,
+  MEMOS_FEATURE,
   type SettingDef,
   type partsModuleSchema,
   type featureSwitchSchema,
@@ -27,6 +28,7 @@ export const FEATURE_IDS = [
   "storageLog",
   "ispMonitoring",
   "packExport",
+  "memos",
 ] as const;
 export type FeatureId = (typeof FEATURE_IDS)[number];
 export const featureIdSchema = z.enum(FEATURE_IDS);
@@ -99,6 +101,14 @@ export const FEATURE_SWITCHES: readonly FeatureSwitch[] = [
     description:
       "Export a month's figures from the management pack as JSON, Excel, CSV or Markdown, for an AI or another tool.",
     nav: [],
+  },
+  {
+    id: "memos",
+    def: MEMOS_FEATURE,
+    label: "Memos",
+    description:
+      "Let managers issue written reminders and warnings to their people, who acknowledge and answer them.",
+    nav: ["/memos"],
   },
 ];
 

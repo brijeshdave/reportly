@@ -114,6 +114,7 @@ export default defineConfig({
           { text: "Print log", link: "/user/print-log" },
           { text: "Storage log", link: "/user/storage-log" },
           { text: "Internet links", link: "/user/isp-monitoring" },
+          { text: "Memos", link: "/user/memos" },
           { text: "End users", link: "/user/end-users" },
           { text: "Workload reports", link: "/user/workload" },
           { text: "Import & export", link: "/user/import-export" },

@@ -7,6 +7,7 @@ import { z } from "zod";
 
 import { packExportChoiceSchema } from "@/entities/analytics.js";
 import { ispAlertsSchema } from "@/entities/isp.js";
+import { memoSettingsSchema } from "@/entities/memo.js";
 import {
   ALL_NOTIFICATION_TYPES,
   notificationLaneOverridesSchema,
@@ -1207,6 +1208,24 @@ export const PACK_EXPORT_CHOICE: SettingDef<typeof packExportChoiceSchema> = {
   description: "What a person last chose to put in the management pack's data file",
 };
 
+export const MEMOS_FEATURE: SettingDef<typeof featureSwitchSchema> = {
+  namespace: "memos",
+  key: "enabled",
+  schema: featureSwitchSchema,
+  userOverridable: false,
+  companyOverridable: true,
+  description: "Whether managers can issue written memos to their people",
+};
+
+export const MEMO_SETTINGS: SettingDef<typeof memoSettingsSchema> = {
+  namespace: "memos",
+  key: "rules",
+  schema: memoSettingsSchema,
+  userOverridable: false,
+  companyOverridable: true,
+  description: "What a memo can be about, and when an unread one is chased",
+};
+
 export const APPRAISAL_SETTINGS: SettingDef<typeof appraisalSettingsSchema> = {
   namespace: "reports",
   key: "appraisal",
@@ -1293,6 +1312,8 @@ export const ALL_SETTING_DEFS: readonly SettingDef[] = [
   ISP_ALERTS,
   PACK_EXPORT_FEATURE,
   PACK_EXPORT_CHOICE,
+  MEMOS_FEATURE,
+  MEMO_SETTINGS,
   APPRAISAL_SETTINGS,
   REPORT_ENTRY_SETTINGS,
   POINTS_LOCK_SETTINGS,

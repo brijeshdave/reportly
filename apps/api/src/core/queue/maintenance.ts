@@ -16,6 +16,7 @@ import { pruneRead } from "@/features/notifications/repo.js";
 import { runPrintLogReminders } from "@/features/print-log/service.js";
 import { runStorageLogReminders } from "@/features/storage-log/service.js";
 import { runIspChecks } from "@/features/isp/service.js";
+import { runMemoReminders } from "@/features/memos/service.js";
 import { runInactivitySweep } from "@/features/reminders/inactivity.js";
 import { pruneReminderMarks, runReminderSweep } from "@/features/reminders/service.js";
 
@@ -170,7 +171,11 @@ export function createMaintenanceWorker(): Worker {
       if (job.name === DAILY_LOG_JOB) {
         const print = await runPrintLogReminders();
         const storage = await runStorageLogReminders();
-        logger.info({ feature: "maintenance", print, storage }, "Daily log reminders completed");
+        const memos = await runMemoReminders();
+        logger.info(
+          { feature: "maintenance", print, storage, memos },
+          "Daily log and memo reminders completed",
+        );
         return;
       }
       if (job.name === QUEUE_HEALTH_JOB) {

@@ -382,6 +382,15 @@ export const PERMISSIONS = {
   ISP_WEBHOOKS: "isp:webhooks",
   ISP_SECRETS: "isp:secrets",
 
+  /**
+   * Memos. Reading your own needs none of these. `read-all` is apart from `manage`:
+   * keeping the list of types is not a reason to read what people were told.
+   */
+  MEMOS_ISSUE: "memos:issue",
+  MEMOS_ISSUE_ANY: "memos:issue-any",
+  MEMOS_READ_ALL: "memos:read-all",
+  MEMOS_MANAGE: "memos:manage",
+
   DOWNTIME_READ: "downtime:read",
   DOWNTIME_WRITE: "downtime:write",
 

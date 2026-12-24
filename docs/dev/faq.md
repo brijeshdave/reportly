@@ -106,6 +106,20 @@ rate limited by address and by link, and all it can do is say up or down.
 (`features/isp/timeline.ts`) are derived from it, so a late signal just works them out
 again; an outage keeps its row, and so its SR, when its times move.
 
+### Why does a memo answer 404 rather than 403?
+
+That somebody has been given a warning is itself private, so whoever may not read a memo
+is told it does not exist (`readable` in `features/memos/service.ts`). For the same reason
+notifications and audit rows carry its number or id and never its subject or text. Its
+evidence is worked out by the server and copied in on issue, so it cannot be typed or
+altered, and later work does not change it.
+
+### Why did deleting a starter group not bring it back?
+
+`STARTER_GROUPS` in the seed offers each group once and records the name in the
+`seed.starterGroups` setting. After that it belongs to the administrator. Roles differ:
+the shipped ones are reconciled on every seed.
+
 ### How is the storage forecast worked out?
 
 `storageGrowth` in shared fits a straight line through the last 30 days of readings and

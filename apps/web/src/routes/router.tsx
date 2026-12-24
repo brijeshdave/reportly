@@ -128,6 +128,12 @@ const IspPage = lazy(() =>
 const IspLinkPage = lazy(() =>
   import("@/routes/isp/link-page.js").then((m) => ({ default: m.IspLinkPage })),
 );
+const MemosPage = lazy(() =>
+  import("@/routes/memos/memos-page.js").then((m) => ({ default: m.MemosPage })),
+);
+const MemoPage = lazy(() =>
+  import("@/routes/memos/memo-page.js").then((m) => ({ default: m.MemoPage })),
+);
 const SettingsPage = lazy(() =>
   import("@/routes/settings/settings-page.js").then((m) => ({ default: m.SettingsPage })),
 );
@@ -1053,6 +1059,25 @@ const ispLinkRoute = createRoute({
   },
 });
 
+// No permission on either: who may read a memo is the API's to say, one by one.
+const memosRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: "/memos",
+  validateSearch: tabSearch,
+  component: function MemosRoute() {
+    const { tab } = memosRoute.useSearch();
+    return <MemosPage tab={tab ?? "received"} />;
+  },
+});
+const memoRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: "/memos/$memoId",
+  component: function MemoRoute() {
+    const { memoId } = memoRoute.useParams();
+    return <MemoPage key={memoId} memoId={memoId} />;
+  },
+});
+
 const featuresRoute = createRoute({
   getParentRoute: () => authedRoute,
   path: "/settings/features",
@@ -1244,6 +1269,8 @@ const routeTree = rootRoute.addChildren([
     storageLogRoute,
     ispRoute,
     ispLinkRoute,
+    memosRoute,
+    memoRoute,
     ssoRoute,
     logsRoute,
     backupsRoute,

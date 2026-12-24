@@ -35,6 +35,7 @@ export const COMPANY_OWNED_PREFIXES = [
   "/print-log",
   "/storage-log",
   "/isp",
+  "/memos",
   "/device-sync",
   "/devices",
   "/downtime",

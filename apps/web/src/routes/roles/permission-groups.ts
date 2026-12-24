@@ -38,7 +38,7 @@ const GROUP_DEFS: { id: string; label: string; resources: string[] }[] = [
   {
     id: "work",
     label: "Work",
-    resources: ["journal", "tasks", "downtime", "comments", "attachments"],
+    resources: ["journal", "tasks", "memos", "downtime", "comments", "attachments"],
   },
   {
     // Analytics used to sit in Work, beside the journal and tasks. It is not work —

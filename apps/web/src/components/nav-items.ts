@@ -93,6 +93,18 @@ export const NAV_GROUPS: NavGroup[] = [
       // Next to the Journal on purpose: a task is the intent, an entry the record, and
       // completing one leads straight into the other.
       { label: "Tasks", to: "/tasks", icon: ListChecks, permission: PERMISSIONS.TASKS_READ },
+      // Reading your own needs no grant, so this asks only for what everybody at work
+      // here holds. Gone while the feature is off.
+      {
+        label: "Memos",
+        to: "/memos",
+        icon: ScrollText,
+        anyPermission: [
+          PERMISSIONS.JOURNAL_READ,
+          PERMISSIONS.MEMOS_ISSUE,
+          PERMISSIONS.MEMOS_READ_ALL,
+        ],
+      },
       { label: "Downtime", to: "/downtime", icon: Clock, permission: PERMISSIONS.DOWNTIME_READ },
       // Manager-and-up: analytics:view is outside the seed's `:read` filter, so a
       // Member never sees this entry — matching what the API would answer.

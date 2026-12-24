@@ -316,6 +316,13 @@
       "when": 1786791600035,
       "tag": "0044_pack_export",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1786791600036,
+      "tag": "0045_memos",
+      "breakpoints": true
     }
   ]
 }

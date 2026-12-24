@@ -87,6 +87,7 @@ describe("visibleNavGroups", () => {
       "Journal",
       "Reviews",
       "Tasks",
+      "Memos",
       "Downtime",
       "Analytics",
       "Insights",

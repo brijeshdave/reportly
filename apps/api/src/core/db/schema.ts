@@ -3,6 +3,7 @@
 // path resolver — needs no cross-file imports). Grouped by domain: auth, org,
 // access, settings, audit. System rows (isSystem) are immutable/non-deletable but
 // clonable; that rule lives in the service layer (Step 5), not the DB.
+import type { MemoEvidence, MemoInput } from "@reportly/shared";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -2379,6 +2380,54 @@ export const ispDaily = pgTable(
   (t) => [
     primaryKey({ name: "isp_daily_pk", columns: [t.linkId, t.day] }),
     index("isp_daily_company_idx").on(t.companyId, t.day),
+  ],
+);
+
+/**
+ * A written reminder or warning from a manager to one person.
+ *
+ * Both names are copied in, so it still says who after either has left.
+ */
+export const memos = pgTable(
+  "memos",
+  {
+    id: idPk(),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    /** Given on issue, counting up within the company. */
+    number: integer("number"),
+    /** 'draft' | 'issued' | 'acknowledged' | 'closed' | 'withdrawn'. */
+    status: text("status").notNull().default("draft"),
+    type: text("type").notNull(),
+    /** 'reminder' | 'warning' | 'final'. */
+    level: text("level").notNull(),
+    subject: text("subject").notNull(),
+    body: text("body").notNull(),
+    recipientId: text("recipient_id").references(() => users.id, { onDelete: "set null" }),
+    recipientName: text("recipient_name").notNull(),
+    recipientDesignation: text("recipient_designation"),
+    issuerId: text("issuer_id").references(() => users.id, { onDelete: "set null" }),
+    issuerName: text("issuer_name").notNull(),
+    issuerDesignation: text("issuer_designation"),
+    evidenceWanted: jsonb("evidence_wanted").$type<MemoInput["evidence"]>(),
+    /** What the record said on the day it was issued. */
+    evidence: jsonb("evidence").$type<MemoEvidence>(),
+    issuedAt: timestamp("issued_at", { withTimezone: true }),
+    acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true }),
+    reply: text("reply"),
+    repliedAt: timestamp("replied_at", { withTimezone: true }),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    closedNote: text("closed_note"),
+    withdrawnAt: timestamp("withdrawn_at", { withTimezone: true }),
+    withdrawnReason: text("withdrawn_reason"),
+    remindedAt: timestamp("reminded_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    unique("memos_number_unique").on(t.companyId, t.number),
+    index("memos_recipient_idx").on(t.companyId, t.recipientId),
+    index("memos_issuer_idx").on(t.companyId, t.issuerId),
   ],
 );
 

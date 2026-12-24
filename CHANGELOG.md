@@ -18,6 +18,13 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   can run daily. Names that differ are matched on their own tab, types can be created
   from categories, and devices Snipe-IT lacks can be removed. Off until a superadmin switches it on.
 
+- **Ready-made groups** for the optional features: Device sync managers, Printer counter
+  team, Storage log team, Internet links team, Management pack team, Memo issuers and Memo
+  administrators. They start empty, and one you rename or delete is not put back.
+- **Memos.** Written reminders and warnings from a manager to somebody in their reporting
+  line, with overdue tasks, missed routines and activity attached as they stood that day.
+  The person acknowledges and replies; the words are fixed once issued; notifications
+  never say what it is about. Off until a superadmin switches it on.
 - **Management pack data.** Export a month's figures as JSON, Markdown, Excel or CSV, for
   an AI or another tool: choose which figures, with names replaced unless you say
   otherwise. Off until a superadmin switches it on. The pack and its slides also gain

@@ -69,6 +69,7 @@ const session: Session = {
     storageLog: false,
     ispMonitoring: false,
     packExport: false,
+    memos: false,
   },
   plannedWork: false,
   systemRoles: true,

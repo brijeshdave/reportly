@@ -461,6 +461,42 @@ export const NOTIFICATION_TYPES: readonly NotificationTypeDef[] = [
     defaultChannels: INAPP_AND_EMAIL,
   },
 
+  // --- memos: none of these says what the memo is about ---
+  {
+    type: "memo.issued",
+    lane: "action",
+    category: "people",
+    label: "You were given a memo",
+    description: "Somebody you report to has issued one to you.",
+    audience: "explicit",
+    defaultChannels: INAPP_AND_EMAIL,
+  },
+  {
+    type: "memo.unread",
+    lane: "action",
+    category: "people",
+    label: "A memo is waiting for you",
+    description: "Sent once if you have not acknowledged it after a few days.",
+    audience: "explicit",
+    defaultChannels: INAPP_AND_EMAIL,
+  },
+  {
+    type: "memo.answered",
+    category: "people",
+    label: "Somebody answered your memo",
+    description: "They acknowledged it, or replied.",
+    audience: "explicit",
+    defaultChannels: DEFAULT_INAPP,
+  },
+  {
+    type: "memo.withdrawn",
+    category: "people",
+    label: "A memo to you was withdrawn",
+    description: "It stays on record, marked as withdrawn.",
+    audience: "explicit",
+    defaultChannels: DEFAULT_INAPP,
+  },
+
   // --- system ---
   {
     type: "backup.failed",

@@ -623,6 +623,7 @@ Switching a feature off hides it from everyone at that company and deletes nothi
   [Internet links](user/isp-monitoring.md).
 - **Management pack data** (`pack.export`) — off by default. See
   [The management pack](reporting.md#the-management-pack-a-month-on-one-page).
+- **Memos** (`memos.enabled`) — off by default. See [Memos](user/memos.md).
 
 ---
 

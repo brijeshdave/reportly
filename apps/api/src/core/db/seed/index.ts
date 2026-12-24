@@ -295,6 +295,8 @@ const REPORT_FAMILY_ROLES: { name: string; permissions: Permission[] }[] = REPOR
  */
 export const SINGLE_TIER_ROLES = [
   "Management pack exporter",
+  "Memo issuer",
+  "Memo admin",
   "Points & leaderboard viewer",
   "Backup operator",
   "Insights viewer",
@@ -309,6 +311,26 @@ export const SINGLE_TIER_ROLES = [
   "Reports admin",
   ...REPORT_FAMILIES.map((family) => family.name),
 ] as const;
+
+/**
+ * Empty groups to put people in, one for each everyday job the optional features bring.
+ *
+ * Each is offered once and then belongs to the administrator: rename it, change its
+ * roles or delete it, and no later seed puts it back.
+ */
+export const STARTER_GROUPS: { name: string; roles: string[] }[] = [
+  { name: "Device sync managers", roles: ["Device sync admin"] },
+  { name: "Printer counter team", roles: ["Print log editor", "Print log reports viewer"] },
+  { name: "Storage log team", roles: ["Storage log editor", "Storage log reports viewer"] },
+  {
+    name: "Internet links team",
+    roles: ["Internet links editor", "Internet link reports viewer"],
+  },
+  { name: "Management pack team", roles: ["Insights viewer", "Management pack exporter"] },
+  { name: "Memo issuers", roles: ["Memo issuer"] },
+  { name: "Memo administrators", roles: ["Memo admin"] },
+];
+const OFFERED = { namespace: "seed", key: "starterGroups" };
 
 export const AREA_ROLES: { name: string; permissions: Permission[] }[] = [
   /* ---------------------------------------------------- assets & devices --- */
@@ -891,6 +913,21 @@ export const AREA_ROLES: { name: string; permissions: Permission[] }[] = [
     ],
   },
   {
+    // For a manager. Reaches their own reporting line and no further.
+    name: "Memo issuer",
+    permissions: [PERMISSIONS.MEMOS_ISSUE],
+  },
+  {
+    // For HR: anybody in the company, and every memo.
+    name: "Memo admin",
+    permissions: [
+      PERMISSIONS.MEMOS_ISSUE,
+      PERMISSIONS.MEMOS_ISSUE_ANY,
+      PERMISSIONS.MEMOS_READ_ALL,
+      PERMISSIONS.MEMOS_MANAGE,
+    ],
+  },
+  {
     name: "Management pack exporter",
     permissions: [
       PERMISSIONS.INSIGHTS_VIEW,
@@ -1461,6 +1498,41 @@ export async function seedDatabase(database: Database = db): Promise<void> {
         .insert(groupRoles)
         .values({ groupId: superadminGroup.id, roleId: superadminRoleId })
         .onConflictDoNothing();
+    }
+
+    // Starter groups, each offered once. What has been offered is written down, because
+    // a missing group cannot say whether it is new or was deleted on purpose.
+    const [offeredRow] = await tx
+      .select({ id: settings.id, value: settings.value })
+      .from(settings)
+      .where(
+        and(
+          eq(settings.namespace, OFFERED.namespace),
+          eq(settings.key, OFFERED.key),
+          eq(settings.scope, "system"),
+        ),
+      );
+    const offered = new Set((offeredRow?.value as string[] | undefined) ?? []);
+    const fresh = STARTER_GROUPS.filter((g) => !offered.has(g.name));
+    for (const { name, roles: roleNames } of fresh) {
+      // Nothing comes back when the name is taken, and a group somebody made is theirs.
+      const [made] = await tx
+        .insert(groups)
+        .values({ name })
+        .onConflictDoNothing({ target: groups.name })
+        .returning({ id: groups.id });
+      const roleIds = roleNames.flatMap((role) => roleIdByName.get(role) ?? []);
+      if (made && roleIds.length > 0) {
+        await tx.insert(groupRoles).values(roleIds.map((roleId) => ({ groupId: made.id, roleId })));
+      }
+    }
+    if (fresh.length > 0) {
+      const value = [...offered, ...fresh.map((g) => g.name)];
+      if (offeredRow) {
+        await tx.update(settings).set({ value }).where(eq(settings.id, offeredRow.id));
+      } else {
+        await tx.insert(settings).values({ ...OFFERED, scope: "system", value });
+      }
     }
 
     // 4. Seeded superadmin user (password set later via `cli reset-superadmin`).

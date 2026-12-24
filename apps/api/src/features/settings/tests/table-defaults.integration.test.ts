@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { API_PREFIX, buildApp } from "@/core/app.js";
 import { resetSuperadmin } from "@/core/auth/reset-superadmin.js";
+import { STARTER_GROUPS } from "@/core/db/seed/index.js";
 import { resetDb } from "../../../../test/reset-db.js";
 
 let app: Awaited<ReturnType<typeof buildApp>>;
@@ -104,13 +105,15 @@ describe("rows-per-page resolution", () => {
 
   it("returns navigation metadata for the current page", async () => {
     const cookie = await superadmin();
-    await seedGroups(cookie, 6); // + the seeded Superadmin group => 7 rows
+    // The Superadmin group and the starter ones, plus enough to end on a short second page.
+    const seeded = STARTER_GROUPS.length + 1;
+    await seedGroups(cookie, 9 - seeded);
 
     const first = (await get("/groups?pageSize=5&page=1", cookie)).json();
     expect(first).toMatchObject({
       page: 1,
       pageSize: 5,
-      total: 7,
+      total: 9,
       totalPages: 2,
       firstPage: 1,
       lastPage: 2,
