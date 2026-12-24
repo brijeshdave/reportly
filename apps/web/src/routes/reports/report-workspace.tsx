@@ -742,6 +742,7 @@ function ControlsPanel({
               <DeviceFilter
                 values={filterValues("deviceId")}
                 onChange={(v) => setFilter("deviceId", v)}
+                locationIds={filterValues("locationId")}
               />
             </FilterField>
             <label className="flex items-center gap-2 text-sm">

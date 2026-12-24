@@ -237,6 +237,7 @@ export function ScopePicker({
         // what you are about to reach for.
         assetId={lastAssetId}
         assetLabel={lastAssetLabel}
+        locationId={locationId}
       />
 
       {value.length > 0 ? (
@@ -292,22 +293,31 @@ function DeviceSearch({
   disabled,
   assetId,
   assetLabel,
+  locationId,
 }: {
   chosen: ScopeTarget[];
   onAdd: (target: ScopeTarget) => void;
   disabled: boolean;
   assetId: string | null;
   assetLabel: string | null;
+  /** The entry's site. Only its devices are offered, unless somebody asks for more. */
+  locationId: string | null;
 }) {
+  // Kept as the site and asset it was asked for, so choosing another narrows again.
+  const [widened, setWidened] = useState<string | null>(null);
+  const place = `${locationId ?? ""}:${assetId ?? ""}`;
+  const everywhere = widened === place;
+  const atAsset = everywhere ? null : assetId;
+  const atSite = everywhere ? null : locationId;
   const [term, setTerm] = useState("");
   const typed = useDebounced(term.trim(), 250);
   const searching = typed.length >= 2;
   // Listing an asset's devices needs no search term; searching the whole register
   // does, or the first keystroke would ask for every device in the company.
-  const enabled = !disabled && (searching || Boolean(assetId));
+  const enabled = !disabled && (searching || Boolean(atAsset));
 
   const results = useQuery({
-    queryKey: ["devices", "search", typed, assetId],
+    queryKey: ["devices", "search", typed, atAsset, atSite],
     queryFn: () =>
       fetchDevices({
         page: 1,
@@ -315,7 +325,8 @@ function DeviceSearch({
         sortBy: "name",
         sortDir: "asc",
         filters: [
-          ...(assetId ? [{ field: "assetId", op: "eq" as const, value: assetId }] : []),
+          ...(atAsset ? [{ field: "assetId", op: "eq" as const, value: atAsset }] : []),
+          ...(atSite ? [{ field: "locationId", op: "eq" as const, value: atSite }] : []),
           ...(searching ? [{ field: "search", op: "contains" as const, value: typed }] : []),
           { field: "status", op: "eq" as const, value: "active" },
         ],
@@ -329,9 +340,13 @@ function DeviceSearch({
     <label className="flex flex-col gap-1 text-sm">
       <span className="font-medium">Devices</span>
       <p className="text-xs text-muted-foreground">
-        {assetLabel
-          ? `The machines at ${assetLabel}. Type to narrow them, or to search the whole register.`
-          : "Pick an asset above to see its machines, or search the whole register."}
+        {everywhere
+          ? "Searching every site."
+          : assetLabel
+            ? `The machines at ${assetLabel}. Type to narrow them.`
+            : atSite
+              ? "Only devices at the chosen site are shown."
+              : "Pick an asset above to see its machines, or search the whole register."}
       </p>
       <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -339,7 +354,7 @@ function DeviceSearch({
           value={term}
           onChange={(event) => setTerm(event.target.value)}
           placeholder={
-            assetLabel
+            assetLabel && !everywhere
               ? `Narrow the list at ${assetLabel}…`
               : "Search by name, type, asset ID, serial or site…"
           }
@@ -356,9 +371,11 @@ function DeviceSearch({
             </div>
           ) : (results.data?.data.length ?? 0) === 0 ? (
             <p className="p-2 text-xs text-muted-foreground">
-              {assetId && !searching
+              {atAsset && !searching
                 ? "No devices are registered at this asset."
-                : "No device matches that."}
+                : atAsset || atSite
+                  ? "No device there matches that."
+                  : "No device matches that."}
             </p>
           ) : (
             <ul className="divide-y divide-border">
@@ -402,6 +419,17 @@ function DeviceSearch({
               Showing {results.data.data.length} of {results.data.total}. Type more to narrow them,
               such as the type or the site.
             </p>
+          ) : null}
+          {atAsset || atSite ? (
+            // A device nobody has given a site yet is at none of them, and would
+            // otherwise be impossible to name.
+            <button
+              type="button"
+              className="w-full border-t border-border p-2 text-left text-xs font-medium text-primary hover:bg-muted"
+              onClick={() => setWidened(place)}
+            >
+              Not listed? Search every site
+            </button>
           ) : null}
         </div>
       ) : null}

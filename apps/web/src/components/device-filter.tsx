@@ -14,16 +14,19 @@ import { fetchDevicesByIds, searchDevices } from "@/services/assets.js";
 export function DeviceFilter({
   values,
   onChange,
+  locationIds,
 }: {
   values: string[];
+  /** The sites the report is narrowed to; only their devices are offered. */
+  locationIds: string[];
   onChange: (values: string[]) => void;
 }) {
   const [query, setQuery] = useState("");
   const term = useDebounced(query, 250);
 
   const matches = useQuery({
-    queryKey: ["devices", "filter", term],
-    queryFn: () => searchDevices(term),
+    queryKey: ["devices", "filter", term, locationIds],
+    queryFn: () => searchDevices(term, locationIds),
     staleTime: 30_000,
   });
   // A saved report names devices that need not be among the matches. Without this the

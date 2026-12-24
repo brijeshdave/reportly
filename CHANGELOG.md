@@ -20,7 +20,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - **Device pickers say which device.** The journal and the report filter show type,
   asset ID, serial, site and department under each name, and all of them can be
-  searched. The report filter reaches the whole register, not its first hundred.
+  searched. Choosing a site offers only its devices. The report filter reaches the whole register, not its first hundred.
 
 ### Security
 

@@ -49,14 +49,19 @@ export const fetchReportsUnderAsset = (
 export const fetchDevices = (state: ListState): Promise<PaginatedResult<Device>> =>
   fetchList<Device>("/devices", state);
 /** Devices whose name, type, ids, site or department hold every word typed. */
-export const searchDevices = async (term: string): Promise<Device[]> =>
+export const searchDevices = async (term: string, locationIds: string[] = []): Promise<Device[]> =>
   (
     await fetchDevices({
       page: 1,
       pageSize: 50,
       sortBy: "name",
       sortDir: "asc",
-      filters: term.trim() ? [{ field: "search", op: "contains", value: term.trim() }] : [],
+      filters: [
+        ...(term.trim() ? [{ field: "search", op: "contains" as const, value: term.trim() }] : []),
+        ...(locationIds.length > 0
+          ? [{ field: "locationId", op: "in" as const, value: locationIds }]
+          : []),
+      ],
     })
   ).data;
 /** The named devices, for showing what a filter already holds. */

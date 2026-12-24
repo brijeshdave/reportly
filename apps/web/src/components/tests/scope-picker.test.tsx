@@ -8,7 +8,7 @@
 // twice — once against them and once against everybody in their department, which is
 // what 198 of the first 199 such entries actually did.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -67,7 +67,7 @@ beforeEach(() => {
 });
 
 /** Renders the picker as a controlled field, and reports what it asked for. */
-function renderPicker(initial: ScopeTarget[] = []) {
+function renderPicker(initial: ScopeTarget[] = [], locationId: string | null = null) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   let latest: ScopeTarget[] = initial;
   const onChange = vi.fn((next: ScopeTarget[]) => {
@@ -76,7 +76,7 @@ function renderPicker(initial: ScopeTarget[] = []) {
   });
   const tree = (value: ScopeTarget[]) => (
     <QueryClientProvider client={client}>
-      <ScopePicker value={value} onChange={onChange} />
+      <ScopePicker value={value} onChange={onChange} locationId={locationId} />
     </QueryClientProvider>
   );
   const result = render(tree(initial));
@@ -199,5 +199,22 @@ describe("searching for a device", () => {
       op: "contains",
       value: "printer kos",
     });
+  });
+
+  it("offers only the chosen site's devices until asked for every site", async () => {
+    const user = userEvent.setup();
+    fetchDevices.mockResolvedValue({ data: [], total: 0 } as unknown as Awaited<
+      ReturnType<typeof assetsService.fetchDevices>
+    >);
+    renderPicker([], "site-1");
+    await user.type(screen.getByLabelText(/Devices/), "printer");
+    const wider = await screen.findByRole("button", { name: /Search every site/ });
+    const site = { field: "locationId", op: "eq", value: "site-1" };
+    // The button is drawn as the request is made, so it can be found first.
+    await waitFor(() => expect(fetchDevices.mock.lastCall?.[0].filters).toContainEqual(site));
+
+    await user.click(wider);
+    expect(await screen.findByText("Searching every site.")).toBeInTheDocument();
+    await waitFor(() => expect(fetchDevices.mock.lastCall?.[0].filters).not.toContainEqual(site));
   });
 });

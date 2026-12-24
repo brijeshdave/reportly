@@ -20,6 +20,13 @@ test("a device is found by its asset ID, and shown with what tells it apart", as
   await page.getByPlaceholder(/Search by name, type/).fill(tag);
   const result = page.getByRole("button", { name: new RegExp(`${name}.*${tag}`) });
   await expect(result).toBeVisible();
+
+  // It has no site, so choosing one leaves it out until every site is asked for.
+  await page.getByLabel("Site", { exact: false }).first().selectOption({ index: 1 });
+  await expect(page.getByText("No device there matches that.")).toBeVisible();
+  await page.getByPlaceholder(/Search by name, type/).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: "test-results/device-picker-site.png" });
+  await page.getByRole("button", { name: /Search every site/ }).click();
   await result.scrollIntoViewIfNeeded();
   await page.screenshot({ path: "test-results/device-picker.png" });
   await result.click();
