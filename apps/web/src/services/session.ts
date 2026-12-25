@@ -29,6 +29,8 @@ export interface Session {
     twoFactorEnabled: boolean;
   };
   companyId: string | null;
+  /** Where the company's days begin and end, whatever the clock on this computer says. */
+  timeZone?: string;
   isSuperadmin: boolean;
   groups: SessionGroup[];
   companies: SessionCompany[];

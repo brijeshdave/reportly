@@ -1,17 +1,26 @@
 // Author: Brijesh Dave <https://github.com/brijeshdave>
 // The span and the site a page of graphs covers. Starts on the last thirty days.
-import { addDays, daysApart, formatDate } from "@reportly/shared";
+import { addDays, daysApart, formatDate, todayIn } from "@reportly/shared";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { Alert, Input, Select, Spinner } from "@/components/ui/form.js";
+import { sessionQuery } from "@/lib/queries.js";
 import { fetchLocations } from "@/services/locations.js";
 
-const today = () => new Date().toLocaleDateString("en-CA");
+/**
+ * The company's today, which is the day its entries are filed under. The browser's own
+ * can be a day behind, and a span ending there leaves out what was just entered.
+ */
+function useToday(): string {
+  const { data } = useQuery(sessionQuery);
+  return data?.timeZone ? todayIn(data.timeZone) : new Date().toLocaleDateString("en-CA");
+}
 
 export function useSpan() {
+  const today = useToday();
   const [to, setTo] = useState(today);
-  const [from, setFrom] = useState(() => addDays(today(), -29));
+  const [from, setFrom] = useState(() => addDays(today, -29));
   const [locationId, setLocationId] = useState("");
   return {
     from,
@@ -27,6 +36,7 @@ export function useSpan() {
 }
 
 export function SpanFilter({ span, busy }: { span: ReturnType<typeof useSpan>; busy: boolean }) {
+  const today = useToday();
   const locations = useQuery({ queryKey: ["locations"], queryFn: fetchLocations });
   return (
     <>
@@ -45,7 +55,7 @@ export function SpanFilter({ span, busy }: { span: ReturnType<typeof useSpan>; b
           aria-label="To"
           className="w-44"
           value={span.to}
-          max={today()}
+          max={today}
           onChange={(e) => e.target.value && span.setTo(e.target.value)}
         />
         <Select

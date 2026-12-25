@@ -22,6 +22,7 @@ import { colleaguesOf } from "@/features/departments/repo.js";
 import { featureStates } from "@/core/settings/features.js";
 import { getEffectiveSetting, getSystemSetting } from "@/core/settings/service.js";
 import { AppError } from "@/core/errors.js";
+import { timezoneFor } from "@/core/timezone.js";
 import { companies, groupUsers, groups, userCompanies, users } from "@/core/db/schema.js";
 import { avatarVersions } from "@/features/avatars/repo.js";
 import { myDay } from "@/features/me/my-day-service.js";
@@ -181,6 +182,8 @@ export async function meRoutes(app: FastifyInstance): Promise<void> {
       return {
         user: { ...user, avatarVersion: avatarVersion ?? null },
         companyId: ctx.companyId,
+        // Whose midnight a day ends at: entries are filed under this day, not the browser's.
+        timeZone: await timezoneFor(ctx.companyId),
         isSuperadmin: ctx.isSuperadmin,
         groups: userGroups,
         companies: accessibleCompanies,
