@@ -38,6 +38,7 @@ const ALSO_CALLED: Record<string, string> = {
   "auth.invite": "invite link",
   "ui.theme": "dark light mode colour color palette",
   "ui.tableDefaults": "rows page size density",
+  "ui.menu": "sidebar navigation collapse expand fold",
   "ui.toasts": "toast popup alert position",
   "general.timezone": "time zone clock country",
   "channels.providers": "twilio sms whatsapp telegram discord token",
@@ -53,7 +54,8 @@ const ELSEWHERE: Omit<SettingHit, "id">[] = [
   {
     label: "Printer counter reminders",
     where: "Print log › Setup",
-    words: "print log days remind time site manager head of department hod grace printers",
+    words:
+      "print log lock edit change correct days remind time site manager head of department hod grace printers",
     target: { to: "/print-log", tab: "setup" },
     permission: PERMISSIONS.PRINT_LOG_MANAGE,
   },
@@ -202,7 +204,7 @@ const HITS: SettingHit[] = [
   ...ELSEWHERE.map((hit, i) => ({ ...hit, id: `page.${i}` })),
 ];
 
-const plain = (text: string) =>
+export const plain = (text: string) =>
   text
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, " ")

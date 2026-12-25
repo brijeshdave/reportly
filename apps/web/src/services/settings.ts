@@ -22,7 +22,10 @@ import {
   type TableViews,
   tableDefaultsSchema,
   themeSettingsSchema,
+  UI_MENU,
   UI_TOASTS,
+  menuSettingsSchema,
+  type MenuSettings,
   toastSettingsSchema,
   type ToastSettings,
 } from "@reportly/shared";
@@ -64,6 +67,7 @@ export interface MyPreferences {
    */
   orgTableViews: TableViews;
   toasts: ToastSettings;
+  menu: MenuSettings;
   /** What this person last put in the management pack's data file. */
   packExport: PackExportChoice;
 }
@@ -84,6 +88,7 @@ export async function fetchMyPreferences(): Promise<MyPreferences> {
       pickOrg(records, TABLE_VIEWS.namespace, TABLE_VIEWS.key) ?? {},
     ),
     toasts: toastSettingsSchema.parse(pick(records, UI_TOASTS.namespace, UI_TOASTS.key) ?? {}),
+    menu: menuSettingsSchema.parse(pick(records, UI_MENU.namespace, UI_MENU.key) ?? {}),
     packExport: packExportChoiceSchema.parse(
       pick(records, PACK_EXPORT_CHOICE.namespace, PACK_EXPORT_CHOICE.key) ?? {},
     ),
@@ -105,6 +110,14 @@ export async function saveMyToasts(toasts: ToastSettings): Promise<ToastSettings
     { value: toasts },
   );
   return toastSettingsSchema.parse(record.value);
+}
+
+/** Persist how the caller's own side menu behaves. */
+export async function saveMyMenu(menu: MenuSettings): Promise<MenuSettings> {
+  const record = await http.put<SettingRecord>(`/settings/me/${UI_MENU.namespace}/${UI_MENU.key}`, {
+    value: menu,
+  });
+  return menuSettingsSchema.parse(record.value);
 }
 
 /** Persist the caller's own theme (does not change the org default). */

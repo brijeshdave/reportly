@@ -13,6 +13,7 @@ import {
   type ThemeMode,
   type ThemePalette,
   formatDateTime,
+  type MenuGroupMode,
   type ToastPosition,
 } from "@reportly/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -43,7 +44,7 @@ import {
   revokeMySession,
   type MySession,
 } from "@/services/auth.js";
-import { saveMyTableDefaults, saveMyToasts } from "@/services/settings.js";
+import { saveMyMenu, saveMyTableDefaults, saveMyToasts } from "@/services/settings.js";
 import { updateMyProfile } from "@/services/users.js";
 import { AvatarUpload } from "@/components/avatar-upload.js";
 import { TwoFactorSetup } from "@/routes/profile/two-factor-setup.js";
@@ -482,6 +483,13 @@ function PreferencesTab() {
     },
   });
 
+  const saveMenu = useMutation({
+    mutationFn: saveMyMenu,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.preferences });
+    },
+  });
+
   const toasts = preferences?.toasts ?? {
     enabled: true,
     position: "bottom-right" as ToastPosition,
@@ -531,6 +539,36 @@ function PreferencesTab() {
                 <option value="system">Match my system</option>
                 <option value="light">Light</option>
                 <option value="dark">Dark</option>
+              </select>
+            )}
+          </Field>
+        </div>
+      </Card>
+
+      <Card className="max-w-lg p-6">
+        <h2 className="text-sm font-semibold">Side menu</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          The group you are in is always open. After you sign in, the others start closed.
+        </p>
+        {saveMenu.error ? (
+          <Alert tone="error" className="mt-3">
+            {errorMessage(saveMenu.error)}
+          </Alert>
+        ) : null}
+        <div className="mt-4">
+          <Field label="Other groups">
+            {(props) => (
+              <select
+                {...props}
+                value={preferences?.menu.groups ?? "auto_close"}
+                onChange={(event) =>
+                  saveMenu.mutate({ groups: event.target.value as MenuGroupMode })
+                }
+                disabled={saveMenu.isPending}
+                className={SELECT_CLASS}
+              >
+                <option value="auto_close">Close by themselves</option>
+                <option value="stay_open">Stay open until I close them</option>
               </select>
             )}
           </Field>

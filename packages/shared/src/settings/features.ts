@@ -15,6 +15,7 @@ import {
   ISP_FEATURE,
   PACK_EXPORT_FEATURE,
   MEMOS_FEATURE,
+  PAGE_SEARCH_FEATURE,
   type SettingDef,
   type partsModuleSchema,
   type featureSwitchSchema,
@@ -29,6 +30,7 @@ export const FEATURE_IDS = [
   "ispMonitoring",
   "packExport",
   "memos",
+  "pageSearch",
 ] as const;
 export type FeatureId = (typeof FEATURE_IDS)[number];
 export const featureIdSchema = z.enum(FEATURE_IDS);
@@ -109,6 +111,14 @@ export const FEATURE_SWITCHES: readonly FeatureSwitch[] = [
     description:
       "Let managers issue written reminders and warnings to their people, who acknowledge and answer them.",
     nav: ["/memos"],
+  },
+  {
+    id: "pageSearch",
+    def: PAGE_SEARCH_FEATURE,
+    label: "Find a page",
+    description:
+      "A search in the top bar, also opened with Ctrl+K, that goes straight to any page or setting a person may open.",
+    nav: [],
   },
 ];
 

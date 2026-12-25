@@ -66,6 +66,7 @@ function preferences(
     orgTableViews: org,
     packExport: {} as never,
     toasts: {} as never,
+    menu: {} as never,
   };
 }
 

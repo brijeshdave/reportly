@@ -13,6 +13,7 @@ import {
   lazyRouteComponent,
   redirect,
   Outlet,
+  useLocation,
 } from "@tanstack/react-router";
 
 import { AppShell } from "@/components/app-shell.js";
@@ -1008,7 +1009,9 @@ const settingsRoute = createRoute({
   beforeLoad: requirePermission(PERMISSIONS.SETTINGS_READ),
   component: function SettingsRoute() {
     const { tab } = settingsRoute.useSearch();
-    return <SettingsPage tab={tab ?? ""} />;
+    // The card to open at, which is how the page finder reaches one setting.
+    const focus = useLocation({ select: (location) => location.hash });
+    return <SettingsPage tab={tab ?? ""} focus={focus} />;
   },
 });
 

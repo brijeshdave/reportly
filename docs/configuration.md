@@ -624,6 +624,8 @@ Switching a feature off hides it from everyone at that company and deletes nothi
 - **Management pack data** (`pack.export`) — off by default. See
   [The management pack](reporting.md#the-management-pack-a-month-on-one-page).
 - **Memos** (`memos.enabled`) — off by default. See [Memos](user/memos.md).
+- **Find a page** (`ui.pageSearch`) — on by default. The search in the top bar, also
+  opened with Ctrl+K, that goes to any page, tab or setting a person may open.
 
 ---
 

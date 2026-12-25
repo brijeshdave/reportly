@@ -5,6 +5,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useReducer, useState, type FormEvent } from "react";
+import { forgetMenuGroups } from "@/hooks/use-menu-groups.js";
 import { z } from "zod";
 
 import { PasswordField } from "@/components/auth/password-field.js";
@@ -26,6 +27,8 @@ export function LoginPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { redirect } = useSearch({ from: "/login" });
+
+  useEffect(forgetMenuGroups, []);
 
   // Sign-in happened somewhere in the machine; land the user where they meant to go.
   //

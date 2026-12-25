@@ -40,6 +40,7 @@ function renderWithSession(session: Partial<Session>, ui: React.ReactNode) {
       ispMonitoring: false,
       packExport: false,
       memos: false,
+      pageSearch: true,
     },
     plannedWork: false,
     systemRoles: true,

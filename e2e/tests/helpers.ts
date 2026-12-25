@@ -278,13 +278,10 @@ export async function changePassword(page: Page, from: string, to: string): Prom
 /**
  * Reveal a sidebar link by opening the group that holds it.
  *
- * The sidebar groups fold, and they start folded — only the first group, and
- * whichever one holds the current page, are open. So a link in any other group is
+ * The sidebar groups fold, and only the one holding the current page is open to begin with. So a link in any other group is
  * genuinely not in the DOM, and a locator waiting for it waits forever.
  *
- * Idempotent: a group that is already open is left alone, which matters because
- * the open set is remembered in localStorage, so the second link in a group
- * needs no second click.
+ * Idempotent: a group that is already open is left alone.
  */
 export async function openNavGroup(page: Page, group: string): Promise<void> {
   // Scoped to the sidebar: a page can perfectly well have its own button with the

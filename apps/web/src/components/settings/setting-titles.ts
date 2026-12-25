@@ -23,6 +23,7 @@ const TITLES: Record<string, string> = {
   "ui.theme": "Theme",
   "ui.tableDefaults": "Tables",
   "ui.toasts": "Pop-up messages",
+  "ui.menu": "Side menu",
   "ui.packExport": "Management pack export",
   "journal.plannedWork": "Planned work",
   "reports.appraisal": "Points from the team below",

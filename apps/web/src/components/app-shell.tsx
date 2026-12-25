@@ -2,7 +2,7 @@
 // Authenticated layout: a white grouped sidebar with a pill active state, a topbar
 // with greeting / company switcher / user menu, and a full-width main area. Sidebar
 // and main scroll independently; on phones the sidebar becomes a drawer.
-import { THEME_MODES, formatDate, hiddenNavFor, type ThemeMode } from "@reportly/shared";
+import { THEME_MODES, formatDate, type ThemeMode } from "@reportly/shared";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
 import {
@@ -24,6 +24,8 @@ import { Avatar } from "@/components/avatar.js";
 import { Toaster } from "@/components/toaster.js";
 import { ErrorBoundary } from "@/components/error-boundary.js";
 import { NotificationBell } from "@/components/notification-bell.js";
+import { hiddenPages } from "@/components/page-finder/finder-items.js";
+import { PageFinder } from "@/components/page-finder/page-finder.js";
 import { useTheme } from "@/components/theme-provider.js";
 import {
   activeNavTo,
@@ -36,7 +38,8 @@ import { DOCS_URL } from "@/lib/docs-url.js";
 import { Badge, Button } from "@/components/ui/primitives.js";
 import { Alert } from "@/components/ui/form.js";
 import { cn } from "@/lib/cn.js";
-import { sessionQuery } from "@/lib/queries.js";
+import { useMenuGroups } from "@/hooks/use-menu-groups.js";
+import { preferencesQuery, sessionQuery } from "@/lib/queries.js";
 import { setActiveCompanyId } from "@/services/http.js";
 import { signOut } from "@/services/session.js";
 
@@ -88,36 +91,6 @@ function NavLink({
   );
 }
 
-/**
- * Which groups the reader has open, remembered across navigations.
- *
- * In localStorage rather than component state: a fold that sprang open on every
- * page change would be pointless, since navigating is exactly when you would
- * notice the sidebar.
- *
- * Stored as the OPEN set, not the closed one, because the default is now shut.
- * Thirty-odd entries across nine groups do not fit a laptop screen, so arriving
- * with everything open means scrolling to find anything; arriving with one group
- * open means reading nine headings. The key is deliberately not the old
- * `…collapsed` one — the same array read under the opposite meaning would turn
- * every existing reader's sidebar inside out.
- *
- * `null` means never touched, so the caller can choose the opening group rather
- * than have an empty set mean "all shut".
- */
-const EXPANDED_KEY = "reportly.nav.expanded";
-
-function readExpanded(): Set<string> | null {
-  if (typeof localStorage === "undefined") return null;
-  try {
-    const raw = localStorage.getItem(EXPANDED_KEY);
-    return raw ? new Set(JSON.parse(raw) as string[]) : null;
-  } catch {
-    // A corrupt entry is not worth a broken sidebar.
-    return null;
-  }
-}
-
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { data: session } = useSuspenseQuery(sessionQuery);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
@@ -126,50 +99,31 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
     // The server decides whether Queues exists at all, and the company decides
     // whether it refills cartridges; the permission decides who sees either. All
     // of them have to agree, or the sidebar offers a link that leads nowhere.
-    [...(session.queueAdmin === "off" ? ["/queues"] : []), ...hiddenNavFor(session.modules)],
+    hiddenPages(session),
   );
   // Resolve the single active item across all groups, so a child route
   // (/settings/sso) never also lights up its parent (/settings).
   const allTos = groups.flatMap((group) => group.items.map((item) => item.to));
   const activeTo = activeNavTo(pathname, allTos);
 
-  // Fresh reader: open the first group they can see. That is Work for almost
-  // everyone, and for someone whose permissions hide Work it is whatever their
-  // top group is — better than a sidebar of nine headings and nothing else.
-  const [expanded, setExpanded] = useState<Set<string>>(
-    () => readExpanded() ?? new Set(groups.slice(0, 1).map((group) => group.label)),
-  );
-
-  const toggle = (label: string) => {
-    setExpanded((current) => {
-      const next = new Set(current);
-      if (next.has(label)) next.delete(label);
-      else next.add(label);
-      try {
-        localStorage.setItem(EXPANDED_KEY, JSON.stringify([...next]));
-      } catch {
-        // Private mode, quota, whatever — the sidebar still works this session.
-      }
-      return next;
-    });
-  };
+  const activeGroup =
+    groups.find((group) => group.items.some((item) => item.to === activeTo))?.label ?? null;
+  // While the choice is still loading nothing is decided, so nothing kept open is lost.
+  const { data: preferences } = useQuery(preferencesQuery);
+  const menu = useMenuGroups(preferences?.menu.groups ?? null, activeTo, activeGroup);
 
   return (
     <div className="flex h-full flex-col gap-3 overflow-y-auto border-r border-border bg-card px-2.5 py-3">
       <BrandMark />
       <nav className="flex flex-1 flex-col gap-0.5" aria-label="Main">
         {groups.map((group) => {
-          const holdsActive = group.items.some((item) => item.to === activeTo);
-          // A group holding the current page is always open. Collapsing the one
-          // you are looking at would hide the highlighted entry and leave no clue
-          // where you are.
-          const open = holdsActive || expanded.has(group.label);
+          const open = menu.isOpen(group.label);
           const panelId = `nav-${group.label.replace(/\W+/g, "-").toLowerCase()}`;
           return (
             <div key={group.label}>
               <button
                 type="button"
-                onClick={() => toggle(group.label)}
+                onClick={() => menu.toggle(group.label)}
                 aria-expanded={open}
                 aria-controls={panelId}
                 className="flex w-full items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground hover:text-foreground"
@@ -424,6 +378,7 @@ function Topbar({ onOpenSidebar }: { onOpenSidebar: () => void }) {
         </p>
       </div>
 
+      <PageFinder />
       <NotificationBell />
       <CompanySwitcher />
       <UserMenu />

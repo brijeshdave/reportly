@@ -72,6 +72,7 @@ function renderMyDay(permissions: string[] = []) {
       ispMonitoring: false,
       packExport: false,
       memos: false,
+      pageSearch: true,
     },
     plannedWork: false,
     systemRoles: true,

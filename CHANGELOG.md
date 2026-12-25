@@ -24,6 +24,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **A printer's counter is typed once a day.** The daily sheet, a cartridge change and the
   device page share one entry, and correcting it corrects all of them. Each shows who typed
   it and when, and who corrected it.
+- **A counter locks an hour after it is typed.** Until then whoever typed it can change it;
+  afterwards only somebody with `print-log:correct`. The time is set on Print log → Setup.
+  Before, it could be changed until midnight.
+- **Graphs, outages and the memo record** end on the company's today, not the computer's, so what
+  was just entered is never left out.
 - **Resetting a counter** needs its own permission, `device-meter:reset`. It is given to
   administrators, Print log admin and Cartridge admin. Others who could tick it no longer can.
 - **Missed counters go up the line**: a reminder, then the site's managers, then the head of
@@ -46,6 +51,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   **People** shows who may need a word, and **Record** counts it by person, subject and month.
 - **Memos have a reply day and a day to look again**, with a reminder for each, and close with
   whether things improved.
+- **Find a page.** Press Ctrl+K, or use the box in the top bar, to go straight to any page, tab
+  or setting you may open. A superadmin can switch it off per company.
+- **Reports** opens on the area you last looked at, instead of All.
+- **Side menu groups close by themselves** when you go to another page. Under Your account →
+  Preferences they can stay open instead. After signing in only the current group is open.
 - **Management pack data.** Export a month's figures as JSON, Markdown, Excel or CSV, for
   an AI or another tool: choose which figures, with names replaced unless you say
   otherwise. Off until a superadmin switches it on. The pack and its slides also gain

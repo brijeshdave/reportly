@@ -43,7 +43,7 @@ import { fetchAllSettings, saveSystemSetting, type SettingRecord } from "@/servi
 const hasOwnCard = (def: SettingDef) =>
   def.namespace === "debug" || def.key === NOTIFICATION_MATRIX.key;
 
-export function SettingsPage({ tab }: { tab: string }) {
+export function SettingsPage({ tab, focus = "" }: { tab: string; focus?: string }) {
   const navigate = useNavigate({ from: "/settings" });
   const canManage = usePermission(PERMISSIONS.SETTINGS_MANAGE);
   const queryClient = useQueryClient();
@@ -52,14 +52,21 @@ export function SettingsPage({ tab }: { tab: string }) {
 
   const [query, setQuery] = useState("");
   const [opened, setOpened] = useState<string | null>(null);
+  useEffect(() => {
+    if (focus) {
+      setQuery("");
+      setOpened(focus);
+    }
+  }, [focus]);
   // Runs once the section it is in has been drawn, which may be a section away.
   useEffect(() => {
     if (!opened) return;
     const card = document.getElementById(opened);
-    card?.scrollIntoView({ block: "center" });
+    if (!card) return;
+    card.scrollIntoView({ block: "center" });
     const timer = setTimeout(() => setOpened(null), 2500);
     return () => clearTimeout(timer);
-  }, [opened, tab]);
+  }, [opened, tab, settings.isSuccess]);
 
   const save = useMutation({
     mutationFn: ({ def, value }: { def: SettingDef; value: unknown }) =>

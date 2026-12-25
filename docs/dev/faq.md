@@ -628,6 +628,12 @@ package ships its own migration guide at
 `node_modules/@tanstack/react-table/skills/migrate-v8-to-v9/SKILL.md`. Read that
 before touching it again; it is an exhaustive rename map, not marketing.
 
+### A test says my new page is missing from the finder
+
+Ctrl+K has to know every screen. Menu entries and settings appear in it by themselves. A page
+or tab that is neither goes in `INSIDE`, in `apps/web/src/components/page-finder/finder-items.ts`,
+with the permission it needs. `finder-items.test.ts` reads the router and the tabs to check.
+
 ## Releasing
 
 ### What has to be green?

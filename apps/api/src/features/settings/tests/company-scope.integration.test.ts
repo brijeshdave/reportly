@@ -51,6 +51,14 @@ const partsOf = (records: { namespace: string; key: string; value: unknown }[]) 
     { enabled: boolean; failureWindowDays: number } | undefined;
 
 describe("company settings", () => {
+  it("tells the app whose midnight a day ends at", async () => {
+    const saved = await inject("PUT", `/companies/${DEMO_COMPANY_ID}/settings/general/timezone`, {
+      value: { name: "Asia/Kolkata" },
+    });
+    expect(saved.statusCode, saved.body).toBeLessThan(300);
+    expect((await inject("GET", "/me")).json().timeZone).toBe("Asia/Kolkata");
+  });
+
   it("switches a module on for one company and leaves the other alone", async () => {
     const other = (await inject("POST", "/companies", { name: "Other Co" })).json();
 
@@ -88,6 +96,7 @@ describe("company settings", () => {
       ispMonitoring: false,
       packExport: false,
       memos: false,
+      pageSearch: true,
     });
 
     await inject("PUT", `/companies/${DEMO_COMPANY_ID}/settings/parts/module`, {
@@ -102,12 +111,14 @@ describe("company settings", () => {
       ispMonitoring: false,
       packExport: false,
       memos: false,
+      pageSearch: true,
       deviceSync: false,
       printLog: false,
       storageLog: false,
       ispMonitoring: false,
       packExport: false,
       memos: false,
+      pageSearch: true,
     });
   });
 

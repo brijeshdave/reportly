@@ -30,6 +30,69 @@ test("the superadmin can open every gated section from the sidebar", async ({ pa
   }
 });
 
+test("menu groups close by themselves, or stay open when asked to", async ({ page }) => {
+  const group = (name: string) =>
+    page.getByLabel("Main").getByRole("button", { name, exact: true });
+  const open = (name: string, yes: boolean) =>
+    expect(group(name)).toHaveAttribute("aria-expanded", String(yes));
+  await page.goto("/tasks");
+  await open("Work", true);
+  await group("System").click();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await open("System", true);
+  await open("Work", false);
+
+  await page.goto("/profile?tab=preferences");
+  await page.getByLabel("Other groups").selectOption("stay_open");
+  await expect(page.getByLabel("Other groups")).toBeEnabled();
+  await page.screenshot({ path: "test-results/menu-setting.png", fullPage: true });
+  await group("System").click();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await group("Work").click();
+  await page.getByRole("link", { name: "Tasks", exact: true }).click();
+  await expect(page).toHaveURL(/tasks/);
+  await open("System", true);
+  await page.reload();
+  await open("System", true);
+  await page.screenshot({ path: "test-results/menu-open.png" });
+
+  await page.goto("/profile?tab=preferences");
+  await page.getByLabel("Other groups").selectOption("auto_close");
+  await open("System", false);
+});
+
+test("Ctrl+K finds a page, a tab and a setting, and goes there", async ({ page }) => {
+  await page.goto("/tasks");
+  await expect(page.getByRole("button", { name: "Find a page" })).toBeVisible();
+  await page.keyboard.press("Control+k");
+  const finder = page.getByRole("dialog", { name: "Find a page" });
+  const box = finder.getByRole("combobox");
+  await expect(box).toBeFocused();
+  await page.screenshot({ path: "test-results/finder-open.png" });
+  await box.fill("devices");
+  await expect(finder.getByRole("option").first()).toContainText("Devices");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/devices$/);
+  await expect(finder).toBeHidden();
+
+  // From the top bar with the mouse, to a tab.
+  await page.getByRole("button", { name: "Find a page" }).click();
+  await box.fill("security");
+  await page.screenshot({ path: "test-results/finder-typed.png" });
+  await finder.getByRole("option", { name: /Password and security/ }).click();
+  await expect(page).toHaveURL(/\/profile\?tab=security/);
+
+  await page.keyboard.press("Control+k");
+  await expect(finder.getByText("Recent")).toBeVisible();
+  await box.fill("rows per page");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/settings\?tab=ui#setting-ui-tableDefaults/);
+  await expect(page.locator("#setting-ui-tableDefaults")).toBeInViewport();
+  await page.keyboard.press("Control+k");
+  await page.keyboard.press("Escape");
+  await expect(finder).toBeHidden();
+});
+
 test.describe("without a session", () => {
   test.use({ storageState: { cookies: [], origins: [] } });
 

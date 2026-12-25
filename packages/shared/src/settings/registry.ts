@@ -691,6 +691,25 @@ export const UI_TOASTS: SettingDef<typeof toastSettingsSchema> = {
     "(admins set the default; users may override)",
 };
 
+/** What a menu group does once you have gone to a page in another. */
+export const MENU_GROUP_MODES = ["auto_close", "stay_open"] as const;
+export type MenuGroupMode = (typeof MENU_GROUP_MODES)[number];
+
+export const menuSettingsSchema = z.object({
+  groups: z.enum(MENU_GROUP_MODES).default("auto_close"),
+});
+export type MenuSettings = z.infer<typeof menuSettingsSchema>;
+
+export const UI_MENU: SettingDef<typeof menuSettingsSchema> = {
+  namespace: "ui",
+  key: "menu",
+  schema: menuSettingsSchema,
+  userOverridable: true,
+  description:
+    "Whether groups in the side menu close by themselves or stay open once opened " +
+    "(admins set the default; users may override)",
+};
+
 // --- debug ---
 export const debugModeSchema = z.object({
   enabled: z.boolean().default(false),
@@ -1146,6 +1165,20 @@ export const DEVICE_ENTRY_FEATURE: SettingDef<typeof deviceEntrySchema> = {
   description: "Whether devices may be added by hand or from a spreadsheet",
 };
 
+/** On by default as well: it only opens what the menu already offers. */
+export const pageSearchSchema = featureSwitchSchema.extend({
+  enabled: z.boolean().default(true),
+});
+
+export const PAGE_SEARCH_FEATURE: SettingDef<typeof pageSearchSchema> = {
+  namespace: "ui",
+  key: "pageSearch",
+  schema: pageSearchSchema,
+  userOverridable: false,
+  companyOverridable: true,
+  description: "Whether people can find and open any page from the top bar or with Ctrl+K",
+};
+
 export const DEVICE_SYNC_FEATURE: SettingDef<typeof featureSwitchSchema> = {
   namespace: "devices",
   key: "sync",
@@ -1305,6 +1338,7 @@ export const ALL_SETTING_DEFS: readonly SettingDef[] = [
   NOTIFICATION_MATRIX,
   PARTS_MODULE,
   DEVICE_ENTRY_FEATURE,
+  PAGE_SEARCH_FEATURE,
   DEVICE_SYNC_FEATURE,
   PRINT_LOG_FEATURE,
   STORAGE_LOG_FEATURE,
@@ -1331,6 +1365,7 @@ export const ALL_SETTING_DEFS: readonly SettingDef[] = [
   TABLE_DEFAULTS,
   UI_THEME,
   UI_TOASTS,
+  UI_MENU,
   SYSTEM_ROLES_SETTING,
   TWO_FACTOR_SETTINGS,
   SCHEDULE_STATE_COLORS,
