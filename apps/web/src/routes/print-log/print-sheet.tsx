@@ -13,7 +13,7 @@ import {
   formatDateTime,
 } from "@reportly/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Printer, Trash2 } from "lucide-react";
+import { Lock, Printer, Trash2 } from "lucide-react";
 import { useState } from "react";
 
 import { usePermission } from "@/components/can.js";
@@ -200,6 +200,7 @@ function SheetRow({
     .join(" · ");
   const errorId = `${row.deviceId}-error`;
   const mayReset = usePermission(PERMISSIONS.DEVICE_METER_RESET);
+  const mayLog = usePermission(PERMISSIONS.PRINT_LOG_LOG);
 
   return (
     <div className="grid items-start gap-3 p-4 sm:grid-cols-[1fr_9rem_11rem_8rem_2rem]">
@@ -210,6 +211,16 @@ function SheetRow({
           <div className="text-xs text-muted-foreground">
             {row.reading.readByName}, {formatDateTime(row.reading.enteredAt)}
             {ELSEWHERE[row.reading.source] ? ` · ${ELSEWHERE[row.reading.source]}` : ""}
+          </div>
+        ) : null}
+        {row.reading?.editableUntil ? (
+          <div className="text-xs text-muted-foreground">
+            You can change it until {formatDateTime(row.reading.editableUntil)}
+          </div>
+        ) : row.reading && !editable && mayLog ? (
+          <div className="flex items-center gap-1 text-xs text-muted-foreground">
+            <Lock className="h-3 w-3" aria-hidden />
+            Locked
           </div>
         ) : null}
         {row.reading?.correctedAt ? (

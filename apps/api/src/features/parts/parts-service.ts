@@ -31,7 +31,14 @@ import {
   type UpdatePart,
 } from "@reportly/shared";
 
-import { assertMayReset, dayToFill, isToday } from "@/core/counter.js";
+import { isFeatureOn } from "@/core/settings/features.js";
+import {
+  COUNTER_LOCKED,
+  assertMayReset,
+  counterRights,
+  dayToFill,
+  isToday,
+} from "@/core/counter.js";
 import { AppError } from "@/core/errors.js";
 import { devices as devicesTable, parts as partsTable } from "@/core/db/schema.js";
 import { mayUseLocation, withLocationsNullable } from "@/core/db/scoped.js";
@@ -248,6 +255,7 @@ export async function correctTour(
     );
   }
 
+  await assertCountersOpen(tourId, companyId, ctx, input);
   await repo.correctPlacement(tourId, companyId, input);
   if (input.meterStart !== undefined) {
     await meterRepo.correctReadingFor(tourId, "start", input.meterStart, ctx.userId);
@@ -256,6 +264,32 @@ export async function correctTour(
     await meterRepo.correctReadingFor(tourId, "end", input.meterEnd, ctx.userId);
   }
   return partHistory(partId, companyId, ctx);
+}
+
+/**
+ * A tour's number may be the printer's entry on the daily log as well, and is then no
+ * easier to change from here than from there.
+ */
+async function assertCountersOpen(
+  tourId: string,
+  companyId: string,
+  ctx: AuthContext,
+  input: CorrectTour,
+): Promise<void> {
+  if (!(await isFeatureOn("printLog", companyId))) return;
+  const { mayChange } = await counterRights(ctx, companyId);
+  for (const [end, field] of [
+    ["start", "meterStart"],
+    ["end", "meterEnd"],
+  ] as const) {
+    const pages = input[field];
+    if (pages === undefined || pages === null) continue;
+    const entry = await meterRepo.dayEntryBehind(tourId, end);
+    if (!entry || entry.pages === pages || mayChange(entry)) continue;
+    throw new AppError(403, ERROR_CODES.FORBIDDEN, COUNTER_LOCKED, undefined, {
+      [field]: COUNTER_LOCKED,
+    });
+  }
 }
 
 /** A printer's counter: the last reading and the series behind it. */

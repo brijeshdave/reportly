@@ -55,8 +55,16 @@ You can fill in a day up to seven days back. If nobody can tell what the counter
 leave it. The next reading then covers both days and says so, for example "over 3 days".
 Those pages are counted on the day of the reading.
 
-You can fix your own reading on the day you took it. After that, somebody who may correct
-readings has to change it.
+## Changing a counter
+
+You can change a counter you typed for one hour after you typed it. The sheet shows until
+when. After that it is **Locked**, and only somebody with `print-log:correct`, such as a Print
+log admin, can change it. Nobody without it can change a counter somebody else typed.
+
+The time is set on **Setup**, under **A counter can be changed for**: from not at all, to the
+rest of that day. Changing a counter does not start the time again.
+
+The same holds when the counter is reached from a cartridge's **Correct the readings**.
 
 ## Graphs and reports
 

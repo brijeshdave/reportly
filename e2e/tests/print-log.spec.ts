@@ -3,7 +3,7 @@
 // wrong, and see the pages in the graph and the report.
 import { expect, test } from "@playwright/test";
 
-import { unique } from "./helpers.js";
+import { createPerson, signInAs, unique } from "./helpers.js";
 
 test("a printer's daily counters become pages", async ({ page }) => {
   test.setTimeout(60_000);
@@ -13,14 +13,17 @@ test("a printer's daily counters become pages", async ({ page }) => {
   const companyName = (await company.locator("option").nth(1).textContent())!.trim();
 
   await page.goto("/settings/features");
-  const toggle = page.getByRole("button", {
-    name: new RegExp(`Switch Print log (on|off) for ${companyName}`),
-  });
-  await expect(toggle).toBeVisible();
-  if (/log on for/.test((await toggle.getAttribute("aria-label")) ?? "")) await toggle.click();
-  await expect(
-    page.getByRole("button", { name: `Switch Print log off for ${companyName}` }),
-  ).toBeVisible();
+  // The device's own counter panel comes with the cartridges.
+  for (const feature of ["Print log", "Cartridges"]) {
+    const toggle = page.getByRole("button", {
+      name: new RegExp(`Switch ${feature} (on|off) for ${companyName}`),
+    });
+    await expect(toggle).toBeVisible();
+    if (/ on for/.test((await toggle.getAttribute("aria-label")) ?? "")) await toggle.click();
+    await expect(
+      page.getByRole("button", { name: `Switch ${feature} off for ${companyName}` }),
+    ).toBeVisible();
+  }
 
   const name = unique("PRI");
   await page.goto("/devices/new");
@@ -102,4 +105,55 @@ test("missing counters go to the site manager, then the head of a department", a
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByText("Site managers")).toBeVisible();
   await page.screenshot({ path: "test-results/site-managers.png", fullPage: true });
+});
+
+test("a counter can be changed for a while, and is then locked", async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  await page.goto("/");
+  await page.getByLabel("Active company").selectOption({ index: 1 });
+  const name = unique("LOC");
+  await page.goto("/devices/new");
+  await page.getByLabel(/^Name/).fill(name);
+  await page.getByRole("button", { name: /^(Create|Save|Add)/ }).click();
+  await expect(page).toHaveURL(/\/devices\/[0-9a-f-]{36}\/edit/);
+  await page.goto("/print-log?tab=setup");
+  await page.getByRole("button", { name: "Device", exact: true }).click();
+  await page.getByLabel("Search options").fill(name);
+  await page.getByRole("option", { name }).click();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Add 1 chosen" }).click();
+  await expect(page.getByText("1 added.")).toBeVisible();
+
+  const who = unique("Reader");
+  const username = who.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const reader = await createPerson(page, who, username, "Printer counter team");
+  const theirs = await (
+    await browser.newContext({ storageState: { cookies: [], origins: [] } })
+  ).newPage();
+  await signInAs(theirs, reader);
+  await theirs.goto("/print-log");
+  const counter = theirs.getByLabel(`Counter for ${name}`);
+  await counter.fill("500");
+  await theirs.getByRole("button", { name: "Save 1 counter" }).click();
+  await expect(theirs.getByText("Saved.")).toBeVisible();
+  await expect(theirs.getByText(/You can change it until/)).toBeVisible();
+  await expect(counter).toBeEnabled();
+  await theirs.screenshot({ path: "test-results/print-log-until.png", fullPage: true });
+
+  await page.goto("/print-log?tab=setup");
+  await page
+    .getByLabel("A counter can be changed for")
+    .selectOption({ label: "Not at all, once saved" });
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Saved.")).toBeVisible();
+  await page.screenshot({ path: "test-results/print-log-lock-setup.png", fullPage: true });
+
+  await theirs.reload();
+  await expect(theirs.getByText("Locked").first()).toBeVisible();
+  await expect(counter).toBeDisabled();
+  await theirs.screenshot({ path: "test-results/print-log-locked.png", fullPage: true });
+  // Somebody who may correct readings still can.
+  await page.getByRole("tab", { name: "Daily sheet" }).click();
+  await expect(page.getByLabel(`Counter for ${name}`)).toBeEnabled();
+  await theirs.context().close();
 });

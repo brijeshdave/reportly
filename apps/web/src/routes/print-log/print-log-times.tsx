@@ -18,6 +18,16 @@ import { fetchLocations } from "@/services/locations.js";
 import { fetchPrintLogSettings, savePrintLogSettings } from "@/services/print-log.js";
 
 const KEY = ["print-log", "settings"];
+const EDIT_TIMES: [number | null, string][] = [
+  [0, "Not at all, once saved"],
+  [15, "15 minutes"],
+  [30, "30 minutes"],
+  [60, "1 hour"],
+  [120, "2 hours"],
+  [240, "4 hours"],
+  [480, "8 hours"],
+  [null, "The rest of that day"],
+];
 const clock = (hour: number) => `${String(hour).padStart(2, "0")}:00`;
 
 export function PrintLogTimes() {
@@ -75,7 +85,7 @@ function Editor({ initial }: { initial: PrintLogSettings }) {
       queryClient.setQueryData(KEY, result);
     },
   });
-  const { days, remindAt, managerAfter, headAfter, headDepartmentId } = form.values;
+  const { days, remindAt, managerAfter, headAfter, headDepartmentId, editMinutes } = form.values;
   const managerAt = remindAt !== null && managerAfter !== null ? remindAt + managerAfter : null;
   const unmanaged = (sites.data ?? []).filter(
     (s) => s.status === "active" && !s.isRemote && s.managers.length === 0,
@@ -165,6 +175,28 @@ function Editor({ initial }: { initial: PrintLogSettings }) {
             )}
           </Field>
         ) : null}
+        <Field
+          label="A counter can be changed for"
+          hint="By whoever typed it. After that, only by somebody with print-log:correct, such as a Print log admin."
+          error={form.errorFor("editMinutes")}
+        >
+          {(props) => (
+            <Select
+              {...props}
+              className="w-72"
+              value={editMinutes ?? "day"}
+              onChange={(e) =>
+                form.set("editMinutes", e.target.value === "day" ? null : Number(e.target.value))
+              }
+            >
+              {EDIT_TIMES.map(([minutes, label]) => (
+                <option key={label} value={minutes ?? "day"}>
+                  {label}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
         <Button type="submit" disabled={days.length === 0 || form.submitting}>
           {form.submitting ? <Spinner /> : null}
           Save

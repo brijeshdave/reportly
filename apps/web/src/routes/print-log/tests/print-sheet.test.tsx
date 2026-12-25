@@ -2,7 +2,7 @@
 // What the sheet works out as you type, and that a refusal loses nothing.
 import type { PrintSheet } from "@reportly/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { PrintSheetTab } from "@/routes/print-log/print-sheet.js";
@@ -84,4 +84,31 @@ it("sends only what was typed, and keeps it when the sheet is refused", async ()
   );
   expect(await screen.findByText(/Lower than the last reading/)).toBeTruthy();
   expect((screen.getByLabelText("Counter for Laser") as HTMLInputElement).value).toBe("900");
+});
+
+it("says until when a counter can be changed, and that another is locked", async () => {
+  const reading = {
+    ...{ id: "r", pages: 5, reset: false, note: null, readByName: "Asha", source: "daily" },
+    ...{ enteredAt: "2026-12-23T05:00:00.000Z", correctedByName: null, correctedAt: null },
+  };
+  const until = "2026-12-23T06:00:00.000Z";
+  cleanup();
+  vi.mocked(fetchPrintSheet).mockResolvedValue({
+    day: "2026-12-23",
+    today: "2026-12-23",
+    open: true,
+    rows: [
+      { ...row("a", "Laser", null), reading: { ...reading, editable: true, editableUntil: until } },
+      { ...row("b", "Label", null), reading: { ...reading, editable: false, editableUntil: null } },
+    ],
+  } as PrintSheet);
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <PrintSheetTab />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText(/You can change it until/)).toBeInTheDocument();
+  expect(screen.getByText("Locked")).toBeInTheDocument();
+  expect(screen.getByLabelText("Counter for Laser")).toBeEnabled();
+  expect(screen.getByLabelText("Counter for Label")).toBeDisabled();
 });

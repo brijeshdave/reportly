@@ -319,6 +319,10 @@ on its timeline, and use **Correct the readings**. It needs `parts:manage` —
 taking a reading is the technician's job; rewriting one that every page figure
 depends on is not.
 
+If the number is also the printer's counter for the day on the
+[print log](print-log.md#changing-a-counter), it can be changed there and here for the same
+time only. After that it needs `print-log:correct` as well.
+
 **Either box can be left empty**, and that matters as much as changing a number.
 A reading entered before anything checked it is often not wrong by a digit but
 unknowable — nobody now remembers what the machine said. Clearing it leaves

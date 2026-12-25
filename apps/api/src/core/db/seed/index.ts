@@ -391,7 +391,7 @@ export const AREA_ROLES: { name: string; permissions: Permission[] }[] = [
     ],
   },
   {
-    // Fills in the sheet, and may fix a slip of their own the same day.
+    // Fills in the sheet, and may fix a slip of their own for as long as the setup allows.
     name: "Print log editor",
     permissions: [
       PERMISSIONS.PRINT_LOG_VIEW,

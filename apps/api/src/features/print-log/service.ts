@@ -31,7 +31,7 @@ import {
   systemContext,
 } from "@/core/daily-log.js";
 import { buildAuthContext } from "@/core/auth/context.js";
-import { MAY_NOT_RESET } from "@/core/counter.js";
+import { COUNTER_LOCKED, MAY_NOT_RESET, counterRights } from "@/core/counter.js";
 import { AppError } from "@/core/errors.js";
 import { isFeatureOn } from "@/core/settings/features.js";
 import { endOfDayIn, startOfDayIn, timezoneFor, todayFor } from "@/core/timezone.js";
@@ -76,11 +76,13 @@ export async function removePrinter(
   await repo.removePrinter(companyId, deviceId);
 }
 
-const rights = (ctx: AuthContext, day: string, today: string) =>
-  logRights(ctx, day, today, {
+async function rights(ctx: AuthContext, companyId: string, day: string, today: string) {
+  const { open } = logRights(ctx, day, today, {
     log: PERMISSIONS.PRINT_LOG_LOG,
     correct: PERMISSIONS.PRINT_LOG_CORRECT,
   });
+  return { open, ...(await counterRights(ctx, companyId)) };
+}
 
 /** When a reading for this day was taken: now, or the end of a day being filled in. */
 async function momentFor(companyId: string, day: string, today: string): Promise<Date> {
@@ -100,7 +102,7 @@ export async function sheet(
   const readings = new Map((await repo.readingsOn(ids, day)).map((r) => [r.deviceId, r]));
   const around = await repo.neighbours(ids, day, await momentFor(companyId, day, today));
   const timeZone = await timezoneFor(companyId);
-  const may = rights(ctx, day, today);
+  const may = await rights(ctx, companyId, day, today);
   return {
     day,
     today,
@@ -124,7 +126,11 @@ export async function sheet(
               correctedByName: reading.correctedByName,
               correctedAt: reading.correctedAt?.toISOString() ?? null,
               source: reading.source as MeterSource,
-              editable: may.open && may.editable(reading.readBy),
+              editable: may.open && may.mayChange(reading),
+              editableUntil:
+                may.open && !may.correct && may.mayChange(reading)
+                  ? may.until(reading.createdAt).toISOString()
+                  : null,
             }
           : null,
       };
@@ -146,7 +152,7 @@ export async function saveSheet(
 ): Promise<PrintSheet> {
   const today = await todayFor(companyId);
   if (day > today) throw invalid("That day has not happened yet.");
-  const may = rights(ctx, day, today);
+  const may = await rights(ctx, companyId, day, today);
   assertDayOpen(may);
 
   const known = new Map((await repo.listPrinters(ctx, companyId)).map((p) => [p.deviceId, p]));
@@ -167,8 +173,8 @@ export async function saveSheet(
       continue;
     }
     const current = existing.get(entry.deviceId);
-    if (current && !may.editable(current.readBy)) {
-      say("Already recorded. Only somebody who may correct readings can change it.");
+    if (current && !may.mayChange(current)) {
+      say(COUNTER_LOCKED);
       continue;
     }
     if (entry.reset && current?.source !== "reset" && !mayReset) {

@@ -6,7 +6,7 @@
 // pages are the difference between two readings of one printer, and the printer's
 // own output is the series. Both are read from here.
 import type { MeterSource as SharedSource } from "@reportly/shared";
-import { and, asc, desc, eq, gte, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNull, lte, sql, isNotNull } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import { correctReading } from "@/core/counter.js";
@@ -129,6 +129,21 @@ function selectReadings() {
 
 function toReading(row: Omit<MeterReading, "source"> & { source: string }): MeterReading {
   return { ...row, source: row.source as MeterSource };
+}
+
+/** The reading behind one end of a tour, if it is also a day's entry on the print log. */
+export async function dayEntryBehind(placementId: string, end: "start" | "end") {
+  const column = end === "start" ? partPlacements.startReadingId : partPlacements.endReadingId;
+  const [row] = await db
+    .select({
+      pages: deviceMeterReadings.pages,
+      readBy: deviceMeterReadings.readBy,
+      createdAt: deviceMeterReadings.createdAt,
+    })
+    .from(partPlacements)
+    .innerJoin(deviceMeterReadings, eq(deviceMeterReadings.id, column))
+    .where(and(eq(partPlacements.id, placementId), isNotNull(deviceMeterReadings.logDay)));
+  return row ?? null;
 }
 
 /**

@@ -23,6 +23,9 @@ export const dailyLogSettingsSchema = z.object({
 export type DailyLogSettings = z.infer<typeof dailyLogSettingsSchema>;
 export const DEFAULT_DAILY_LOG: DailyLogSettings = { days: [1, 2, 3, 4, 5, 6], remindAt: null };
 
+/** How long somebody may change a counter they typed. Null is until that day ends. */
+export const DEFAULT_COUNTER_EDIT_MINUTES = 60;
+
 const graceSchema = z.number().int().min(1).max(12).nullable().default(null);
 
 /**
@@ -36,6 +39,8 @@ export const printLogSettingsSchema = dailyLogSettingsSchema
     /** Hours after the site managers. */
     headAfter: graceSchema,
     headDepartmentId: z.guid().nullable().default(null),
+    /** Nought locks a counter as it is saved. */
+    editMinutes: z.number().int().min(0).max(1440).nullable().default(DEFAULT_COUNTER_EDIT_MINUTES),
   })
   .superRefine((v, ctx) => {
     const issue = (path: string, message: string) =>
@@ -99,6 +104,8 @@ export const printSheetRowSchema = z.object({
       source: z.enum(METER_SOURCES),
       /** Whether the caller may change it. */
       editable: z.boolean(),
+      /** When that ends, for somebody who may only change their own. */
+      editableUntil: z.string().nullable(),
     })
     .nullable(),
 });

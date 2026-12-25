@@ -4,10 +4,11 @@
 import { ERROR_CODES, PERMISSIONS, type AuthContext, can, civilDay } from "@reportly/shared";
 import { eq, inArray, sql } from "drizzle-orm";
 
+import { getPrintLogSettings } from "@/core/daily-log.js";
 import { db } from "@/core/db/index.js";
 import { deviceMeterReadings, partPlacements, printLogPrinters } from "@/core/db/schema.js";
 import { AppError } from "@/core/errors.js";
-import { timezoneFor, todayFor } from "@/core/timezone.js";
+import { endOfDayIn, timezoneFor, todayFor } from "@/core/timezone.js";
 
 type Db = Pick<typeof db, "update" | "execute">;
 
@@ -21,6 +22,30 @@ export function assertMayReset(ctx: AuthContext, field: string): void {
     [field]: MAY_NOT_RESET,
   });
 }
+
+/**
+ * Who may still change a counter on the daily log: whoever typed it, for as long as the
+ * company allows, and after that only somebody who may correct readings. Asked wherever
+ * one can be changed, because a day's counter is one entry however it is reached.
+ */
+export async function counterRights(ctx: AuthContext, companyId: string, now = new Date()) {
+  const correct = can(ctx, PERMISSIONS.PRINT_LOG_CORRECT);
+  const { editMinutes } = await getPrintLogSettings(companyId);
+  const timeZone = await timezoneFor(companyId);
+  const until = (typedAt: Date): Date =>
+    editMinutes === null
+      ? endOfDayIn(civilDay(typedAt, timeZone), timeZone)
+      : new Date(typedAt.getTime() + editMinutes * 60_000);
+  return {
+    correct,
+    until,
+    mayChange: (entry: { readBy: string | null; createdAt: Date }) =>
+      correct || (entry.readBy === ctx.userId && now < until(entry.createdAt)),
+  };
+}
+
+export const COUNTER_LOCKED =
+  "This counter can no longer be changed. Ask somebody who may correct readings.";
 
 /** Whether an instant falls on the company's today. */
 export async function isToday(companyId: string, at: Date): Promise<boolean> {

@@ -148,19 +148,45 @@ describe("print log", () => {
     expect(reset.statusCode, reset.body).toBe(200);
   });
 
-  it("lets somebody fix their own slip today, and nobody else's or an older one", async () => {
+  it("lets somebody fix their own slip for an hour, and nobody else's", async () => {
     await save(recorder, today, { deviceId: laser, pages: 100 });
     expect((await save(recorder, today, { deviceId: laser, pages: 110 })).statusCode).toBe(200);
+    const mine = async (cookie = recorder) =>
+      (await as(cookie, "GET", "/print-log/sheet"))
+        .json()
+        .rows.find((r: { deviceId: string }) => r.deviceId === laser).reading;
+    const { enteredAt, editable, editableUntil } = await mine();
+    expect(editable).toBe(true);
+    expect(Date.parse(editableUntil) - Date.parse(enteredAt)).toBe(3_600_000);
 
     await save(admin, today, { deviceId: label, pages: 5 });
     const others = await save(recorder, today, { deviceId: label, pages: 6 });
-    expect(others.json().error.fields[label]).toContain("Already recorded");
+    expect(others.json().error.fields[label]).toContain("no longer be changed");
 
-    await save(recorder, ago(2), { deviceId: laser, pages: 40 });
-    const older = await save(recorder, ago(2), { deviceId: laser, pages: 41 });
-    expect(older.json().error.fields[laser]).toContain("Already recorded");
-    expect((await save(admin, ago(2), { deviceId: laser, pages: 41 })).statusCode).toBe(200);
+    // Having corrected it does not start the hour again.
+    await db.update(deviceMeterReadings).set({ createdAt: new Date(Date.now() - 61 * 60_000) });
+    const late = await save(recorder, today, { deviceId: laser, pages: 111 });
+    expect(late.json().error.fields[laser]).toContain("no longer be changed");
+    expect(await mine()).toMatchObject({ pages: 110, editable: false, editableUntil: null });
+    expect(await mine(admin)).toMatchObject({ editable: true, editableUntil: null });
+    expect((await save(admin, today, { deviceId: laser, pages: 111 })).statusCode).toBe(200);
+  });
 
+  it("takes the time from the setup, from not at all to the rest of the day", async () => {
+    const allow = async (editMinutes: number | null) => {
+      const settings = { days: [1, 2, 3, 4, 5, 6, 7], remindAt: null, editMinutes };
+      expect((await as(admin, "PUT", "/print-log/settings", settings)).statusCode).toBe(200);
+    };
+    await allow(0);
+    await save(recorder, today, { deviceId: laser, pages: 100 });
+    expect((await save(recorder, today, { deviceId: laser, pages: 101 })).statusCode).toBe(400);
+    await allow(null);
+    expect((await save(recorder, today, { deviceId: laser, pages: 101 })).statusCode).toBe(200);
+    await db.update(deviceMeterReadings).set({ createdAt: new Date(Date.now() - 25 * 3_600_000) });
+    expect((await save(recorder, today, { deviceId: laser, pages: 102 })).statusCode).toBe(400);
+  });
+
+  it("opens an old day to fill in only a week back", async () => {
     expect((await save(recorder, ago(30), { deviceId: laser, pages: 1 })).statusCode).toBe(403);
     expect((await save(admin, addDays(today, 1), { deviceId: laser, pages: 999 })).statusCode).toBe(
       400,
@@ -327,6 +353,29 @@ describe("print log", () => {
       const url = `/parts/${part}/tours/${tour!.id}`;
       expect((await as(admin, "PATCH", url, { meterStart: null })).statusCode).toBe(200);
       expect((await rowOf(laser)).reading.pages).toBe(700);
+    });
+
+    it("cannot be changed late by way of the cartridge either", async () => {
+      await save(recorder, today, { deviceId: laser, pages: 700 });
+      const part = await cartridge("C1");
+      await deploy(part, 700);
+      await as(admin, "POST", `/parts/${part}/return`, { outcome: "ok", meterEnd: 900 });
+      const [tour] = await db.select().from(partPlacements);
+      const url = `/parts/${part}/tours/${tour!.id}`;
+
+      // The recorder looks after cartridges too, but may not correct readings.
+      const [group] = await db.select().from(groups).where(eq(groups.name, "Recorders"));
+      const [keeper] = await db.select().from(roles).where(eq(roles.name, "Cartridge admin"));
+      await db.insert(groupRoles).values({ groupId: group!.id, roleId: keeper!.id });
+      await db.update(deviceMeterReadings).set({ createdAt: new Date(Date.now() - 61 * 60_000) });
+      const refused = await as(recorder, "PATCH", url, { meterStart: 650 });
+      expect(refused.statusCode, refused.body).toBe(403);
+      expect(refused.json().error.fields.meterStart).toContain("no longer be changed");
+      expect((await rowOf(laser)).reading.pages).toBe(700);
+      // Sent along unchanged, it is not a change.
+      const same = await as(recorder, "PATCH", url, { meterStart: 700 });
+      expect(same.statusCode, same.body).toBe(200);
+      expect((await as(admin, "PATCH", url, { meterStart: 650 })).statusCode).toBe(200);
     });
 
     it("needs the right to reset wherever a lower number is typed", async () => {
