@@ -3,7 +3,7 @@
 // wrong shape produces a value the API then rejects, so each field kind is pinned
 // against the real registry definitions.
 import { LOG_LEVEL_SETTINGS, LOG_SINKS, PASSWORD_POLICY, UI_THEME } from "@reportly/shared";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -210,6 +210,7 @@ describe("record fields", () => {
     render(<SettingForm def={LOG_LEVEL_SETTINGS} value={value} onSave={onSave} />);
 
     await user.click(screen.getByRole("button", { name: "Remove auth" }));
+    await waitFor(() => expect(screen.queryByText("auth")).not.toBeInTheDocument());
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
     expect(onSave).toHaveBeenCalledWith({ default: "info", features: {} });

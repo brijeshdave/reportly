@@ -41,6 +41,8 @@ test.use({ storageState: { cookies: [], origins: [] } });
 test("a junior's work is split, reviewed by their manager, and lands as points", async ({
   page,
 }) => {
+  // Often the first to run, while the servers are still warming up.
+  test.setTimeout(90_000);
   const tag = unique("ap").replace(/-/g, "").slice(0, 6);
   const managerName = `Ravi ${tag}`;
   const juniorName = `Sam ${tag}`;
