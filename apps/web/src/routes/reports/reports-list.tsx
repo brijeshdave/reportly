@@ -22,9 +22,12 @@ import { SegmentedTabs } from "@/components/segmented-tabs.js";
 import { ErrorAlert } from "@/components/ui/error-alert.js";
 import { Input, Spinner } from "@/components/ui/form.js";
 import { Badge, Button, Card, EmptyState, PageHeader } from "@/components/ui/primitives.js";
+import { useLocalPreference } from "@/hooks/use-local-preference.js";
 import { cloneReportView, deleteReportView, fetchReportViews } from "@/services/reports.js";
 
 type Tab = "All" | ReportDomain;
+const isTab = (value: string): value is Tab =>
+  value === "All" || (REPORT_DOMAINS as readonly string[]).includes(value);
 
 export function ReportsListPage() {
   const canManage = usePermission(PERMISSIONS.REPORTS_MANAGE);
@@ -32,7 +35,8 @@ export function ReportsListPage() {
   const queryClient = useQueryClient();
 
   const views = useQuery({ queryKey: ["report-views"], queryFn: fetchReportViews });
-  const [tab, setTab] = useState<Tab>("All");
+  // Remembered, so coming back from a report returns to the area it was opened from.
+  const [chosen, setTab] = useLocalPreference<Tab>("reportly.reports.tab", "All", isTab);
   const [search, setSearch] = useState("");
   const [confirmDelete, setConfirmDelete] = useState<ReportView | null>(null);
 
@@ -58,6 +62,9 @@ export function ReportsListPage() {
     const present = new Set(all.map((v) => reportDomain(v.definition.source)));
     return REPORT_DOMAINS.filter((domain) => present.has(domain));
   }, [all]);
+
+  // Another company may have no report in the area last looked at.
+  const tab: Tab = chosen === "All" || domains.includes(chosen) ? chosen : "All";
 
   const filtered = useMemo(() => {
     const term = search.trim().toLowerCase();

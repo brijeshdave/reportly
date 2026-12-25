@@ -6,6 +6,7 @@ import { PERMISSIONS, type ReportView } from "@reportly/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import { Suspense } from "react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { queryKeys } from "@/lib/queries.js";
@@ -83,6 +84,7 @@ function session(permissions: string[]): Session {
       ispMonitoring: false,
       packExport: false,
       memos: false,
+      pageSearch: true,
     },
     plannedWork: false,
     systemRoles: true,
@@ -95,7 +97,7 @@ function renderList(permissions: string[]) {
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
   queryClient.setQueryData(queryKeys.session, session(permissions));
-  render(
+  return render(
     <QueryClientProvider client={queryClient}>
       <Suspense fallback={null}>
         <ReportsListPage />
@@ -106,6 +108,7 @@ function renderList(permissions: string[]) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  localStorage.clear();
   fetchReportViews.mockResolvedValue(VIEWS);
 });
 
@@ -127,5 +130,24 @@ describe("ReportsListPage", () => {
   it("shows New report to a manager", async () => {
     renderList([PERMISSIONS.REPORTS_VIEW_JOURNAL, PERMISSIONS.REPORTS_MANAGE]);
     expect(await screen.findByRole("button", { name: /new report/i })).toBeInTheDocument();
+  });
+
+  it("comes back to the area last looked at, unless it has gone", async () => {
+    const downtime = view({ id: "v3", name: "Lost hours" });
+    const other = { ...downtime, definition: { ...downtime.definition, source: "downtime" } };
+    fetchReportViews.mockResolvedValue([...VIEWS, other as ReportView]);
+    const first = renderList([PERMISSIONS.REPORTS_VIEW_JOURNAL]);
+    await userEvent.click(await screen.findByRole("button", { name: "Downtime" }));
+    expect(screen.queryByText("Daily journal")).toBeNull();
+    first.unmount();
+
+    const again = renderList([PERMISSIONS.REPORTS_VIEW_JOURNAL]);
+    expect(await screen.findByText("Lost hours")).toBeInTheDocument();
+    expect(screen.queryByText("Daily journal")).toBeNull();
+    again.unmount();
+
+    fetchReportViews.mockResolvedValue(VIEWS);
+    renderList([PERMISSIONS.REPORTS_VIEW_JOURNAL]);
+    expect(await screen.findByText("Daily journal")).toBeInTheDocument();
   });
 });
