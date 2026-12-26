@@ -42,6 +42,14 @@ describe("MultiSelect", () => {
     expect(screen.getByRole("listbox")).toBeInTheDocument();
   });
 
+  it("still closes on Escape when the option that had the focus is gone", async () => {
+    const { user } = setup();
+    await user.click(screen.getByLabelText("Assignees"));
+    (document.activeElement as HTMLElement).blur();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
   it("takes someone back off with a second Enter", async () => {
     const { onChange, user } = setup(["a"]);
     await user.click(screen.getByLabelText("Assignees"));

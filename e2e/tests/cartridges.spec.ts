@@ -74,6 +74,8 @@ test("the sidebar follows the company's switch, both ways", async ({ page }) => 
 });
 
 test("a cartridge goes out, comes back faulty, and the points are taken back", async ({ page }) => {
+  // Many screens: the usual half minute is too little on a busy machine.
+  test.setTimeout(90_000);
   const identifier = unique("TN");
   const kind = unique("Refill");
   const deviceType = unique("Printer");

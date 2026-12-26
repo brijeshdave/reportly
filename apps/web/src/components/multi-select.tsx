@@ -148,6 +148,20 @@ export function MultiSelect({
     buttonRef.current?.focus();
   };
 
+  // A list that is searched on the server can take away the very option just clicked, and
+  // the focus with it. Escape then reaches only the page, and has to close it from there.
+  useEffect(() => {
+    if (!open) return;
+    const onPageKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape" || document.activeElement !== document.body) return;
+      close();
+      setActive(-1);
+      buttonRef.current?.focus();
+    };
+    document.addEventListener("keydown", onPageKey);
+    return () => document.removeEventListener("keydown", onPageKey);
+  });
+
   // Keep the active row in view; optional, and absent in jsdom.
   useEffect(() => {
     if (!open) return;

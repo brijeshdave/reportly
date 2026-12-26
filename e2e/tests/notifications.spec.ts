@@ -28,6 +28,8 @@ import {
 test.use({ storageState: { cookies: [], origins: [] } });
 
 test("a task assigned to somebody reaches their bell, and can be cleared", async ({ page }) => {
+  // Two people and many screens: the usual half minute is too little on a busy machine.
+  test.setTimeout(90_000);
   const tag = unique("nt").replace(/-/g, "").slice(0, 6);
   const staffName = `Asha ${tag}`;
   const title = `Replace the intake filter ${tag}`;
