@@ -87,6 +87,9 @@ been scored, **re-open** it to add or remove a file. See
 **Tasks** shows what you have been asked to do, and what you have asked of others. You
 may assign work to yourself or to anyone below you in the reporting line.
 
+The list also shows every task made by, or given to, somebody below you, however many
+levels down, including one that nobody has been given yet. You can hand that one out.
+
 **A task can be given to several people at once**, and to nobody at all. Leave
 **Assign to** empty and the task is saved as planned work: it stays on your list,
 nobody is notified, and you hand it out when you are ready. Filter the list by

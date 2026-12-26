@@ -40,8 +40,12 @@ to work around.
 
 ## Team routines
 
-Needs `routines:read`. Shows every routine in your scope and how they are
-tracking, with filters and sorting so a long list is usable.
+Needs `routines:manage`. Shows every routine made by, or given to, you or anybody below
+you in the reporting line, however many levels down. **Made by** says whose it is, and is a
+column and a filter.
+
+You can change a routine you made, or one made by somebody below you. Only whoever made it,
+or a superadmin, can delete it.
 
 The **compliance grid** is one row per routine, one column per period: done, due,
 missed. It answers "what is slipping" without opening anything.

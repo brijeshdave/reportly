@@ -2,6 +2,7 @@
 // Data access for routine definitions and their assignees. Completions live in their
 // own repo alongside this one (added with the completion flow).
 import { and, asc, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
 import { db } from "@/core/db/index.js";
 import {
@@ -36,9 +37,12 @@ export interface RoutineRow {
   graceDays: number;
   status: string;
   createdBy: string | null;
+  createdByName: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
+
+const creator = alias(users, "creator");
 
 const cols = {
   id: routines.id,
@@ -58,6 +62,7 @@ const cols = {
   graceDays: routines.graceDays,
   status: routines.status,
   createdBy: routines.createdBy,
+  createdByName: creator.name,
   createdAt: routines.createdAt,
   updatedAt: routines.updatedAt,
 };
@@ -67,17 +72,18 @@ const base = () =>
     .select(cols)
     .from(routines)
     .leftJoin(departments, eq(departments.id, routines.departmentId))
-    .leftJoin(locations, eq(locations.id, routines.locationId));
+    .leftJoin(locations, eq(locations.id, routines.locationId))
+    .leftJoin(creator, eq(creator.id, routines.createdBy));
 
 export async function getRoutine(id: string, companyId: string): Promise<RoutineRow | null> {
   const [row] = await base().where(and(eq(routines.id, id), eq(routines.companyId, companyId)));
   return row ?? null;
 }
 
-/** Routines the caller created — their team's routines to manage. */
-export async function managedBy(companyId: string, userId: string): Promise<RoutineRow[]> {
+/** Routines any of these people created. */
+export async function createdByAny(companyId: string, userIds: string[]): Promise<RoutineRow[]> {
   return base()
-    .where(and(eq(routines.companyId, companyId), eq(routines.createdBy, userId)))
+    .where(and(eq(routines.companyId, companyId), inArray(routines.createdBy, userIds)))
     .orderBy(desc(routines.createdAt));
 }
 
@@ -108,6 +114,7 @@ const listConfig: ListConfig = {
     status: routines.status,
     startDate: routines.startDate,
     departmentId: routines.departmentId,
+    createdBy: routines.createdBy,
     createdAt: routines.createdAt,
     graceDays: routines.graceDays,
   },
@@ -139,11 +146,28 @@ function assigneeSubquery(field: string, values: string[]): SQL {
   )!;
 }
 
+/** Made by the caller or somebody below them, or somebody below them is on it. */
+const inLine = ({ userId, below }: { userId: string; below: string[] }) =>
+  or(
+    inArray(routines.createdBy, [userId, ...below]),
+    below.length > 0 ? assigneeSubquery("assigneeId", below) : undefined,
+  );
+
+/** The same routines as the managed list, unpaged, for the reports about them. */
+export async function teamRoutines(
+  companyId: string,
+  line: { userId: string; below: string[] },
+): Promise<RoutineRow[]> {
+  return base()
+    .where(and(eq(routines.companyId, companyId), inLine(line)))
+    .orderBy(desc(routines.createdAt));
+}
+
 export async function listManagedRoutines(
   query: ResolvedListQuery,
   companyId: string,
-  /** Null for a superadmin, who manages everything in the company. */
-  ownerId: string | null,
+  /** The caller and everybody below them. Null for a superadmin, who sees every routine. */
+  line: { userId: string; below: string[] } | null,
 ): Promise<{ rows: RoutineRow[]; total: number }> {
   const virtual = query.filters.filter((f) => VIRTUAL_FIELDS.has(f.field));
   const parts = buildListParts(listConfig, {
@@ -158,7 +182,7 @@ export async function listManagedRoutines(
 
   const where = and(
     eq(routines.companyId, companyId),
-    ownerId ? eq(routines.createdBy, ownerId) : undefined,
+    line ? inLine(line) : undefined,
     ...byPeople,
     parts.where,
   );

@@ -252,7 +252,8 @@ async function assertVisible(row: TaskRowRaw, ctx: AuthContext): Promise<void> {
   const people = (await assigneesFor(row.id)).map((p) => p.userId);
   if (people.includes(ctx.userId)) return;
   const below = await downlineUserIds(ctx.userId);
-  if (!people.some((id) => below.has(id))) {
+  const raisedBelow = row.assignerId !== null && below.has(row.assignerId);
+  if (!raisedBelow && !people.some((id) => below.has(id))) {
     throw new AppError(404, ERROR_CODES.NOT_FOUND, "Task not found");
   }
   // The site narrows what the line admits, exactly as it does for an entry: managing
@@ -433,7 +434,9 @@ export async function updateTask(id: string, input: UpdateTask, ctx: AuthContext
   // its creator, which is why planning work in advance does not lose control of it.
   const below = ctx.isSuperadmin ? null : await downlineUserIds(ctx.userId);
   const manages =
-    ctx.isSuperadmin || row.assignerId === ctx.userId || onIt.some((uid) => below!.has(uid));
+    ctx.isSuperadmin ||
+    row.assignerId === ctx.userId ||
+    [row.assignerId, ...onIt].some((uid) => uid !== null && below!.has(uid));
 
   const editsBeyondState =
     input.title !== undefined ||
@@ -583,7 +586,9 @@ export async function handoverTask(
   const onIt = people.filter((p) => !p.released).map((p) => p.userId);
   const below = ctx.isSuperadmin ? null : await downlineUserIds(ctx.userId);
   const manages =
-    ctx.isSuperadmin || row.assignerId === ctx.userId || onIt.some((uid) => below!.has(uid));
+    ctx.isSuperadmin ||
+    row.assignerId === ctx.userId ||
+    [row.assignerId, ...onIt].some((uid) => uid !== null && below!.has(uid));
   if (!manages) {
     throw new AppError(
       403,

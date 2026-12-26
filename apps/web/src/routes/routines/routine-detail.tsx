@@ -1,5 +1,5 @@
 // Author: Brijesh Dave <https://github.com/brijeshdave>
-// One routine, for its owner: its cadence and assignees, plus a compliance grid over a
+// One routine, for whoever made it and those above them: its cadence and assignees, plus a compliance grid over a
 // window — each occurrence and, per assignee, whether they did it (and on time).
 import {
   ROUTINE_CADENCE_LABELS,
@@ -104,19 +104,23 @@ export function RoutineDetailPage({ routineId }: { routineId: string }) {
         description={`${ROUTINE_CADENCE_LABELS[r.cadence]} · ${describeCadence(r)} · ${r.points} pts`}
         actions={
           <div className="flex items-center gap-2">
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() =>
-                void navigate({ to: "/routines/manage/$routineId/edit", params: { routineId } })
-              }
-            >
-              <Pencil className="h-4 w-4" />
-              Edit
-            </Button>
-            <Button size="sm" variant="destructive" onClick={() => setConfirmDelete(true)}>
-              <Trash2 className="h-4 w-4" />
-            </Button>
+            {r.mayEdit ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() =>
+                  void navigate({ to: "/routines/manage/$routineId/edit", params: { routineId } })
+                }
+              >
+                <Pencil className="h-4 w-4" />
+                Edit
+              </Button>
+            ) : null}
+            {r.mayDelete ? (
+              <Button size="sm" variant="destructive" onClick={() => setConfirmDelete(true)}>
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            ) : null}
             <Button
               size="sm"
               variant="secondary"
@@ -128,6 +132,9 @@ export function RoutineDetailPage({ routineId }: { routineId: string }) {
         }
       />
 
+      {r.createdByName ? (
+        <p className="text-sm text-muted-foreground">Made by {r.createdByName}</p>
+      ) : null}
       {r.status === "paused" ? <Badge tone="neutral">Paused</Badge> : null}
 
       <div className="pt-3">

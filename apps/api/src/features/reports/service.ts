@@ -98,7 +98,7 @@ import { changesForReport } from "@/features/shifts/change-log-repo.js";
 import { entriesInWindow } from "@/features/shifts/schedule-repo.js";
 import { listShifts } from "@/features/shifts/repo.js";
 import { departmentsForUser, getDepartment } from "@/features/departments/repo.js";
-import { allRoutines, assigneesFor, managedBy } from "@/features/routines/repo.js";
+import { allRoutines, assigneesFor, teamRoutines } from "@/features/routines/repo.js";
 import type { RoutineRow } from "@/features/routines/repo.js";
 import { completionsForRoutines } from "@/features/routines/completion-repo.js";
 import { assetReliability, reliabilityFrom, resolveWindow } from "@/features/analytics/service.js";
@@ -822,14 +822,16 @@ async function runShiftAttendance(
   };
 }
 
-// --- routine sources (the caller's own team routines) ---
+// --- routine sources (the routines of the caller's team) ---
 
 /** The routines the caller manages (or all, for a superadmin) — the routine reports' scope. */
 async function managedRoutines(ctx: AuthContext): Promise<RoutineRow[]> {
   if (!ctx.companyId) {
     throw new AppError(400, ERROR_CODES.VALIDATION_ERROR, "Pick a company first (X-Company-Id)");
   }
-  return ctx.isSuperadmin ? allRoutines(ctx.companyId) : managedBy(ctx.companyId, ctx.userId);
+  if (ctx.isSuperadmin) return allRoutines(ctx.companyId);
+  const below = [...(await downlineUserIds(ctx.userId))];
+  return teamRoutines(ctx.companyId, { userId: ctx.userId, below });
 }
 
 /** The routine log: one row per completion in the window. */

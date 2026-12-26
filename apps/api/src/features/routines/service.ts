@@ -38,7 +38,36 @@ const asCadence = (v: string): RoutineCadence =>
   v === "weekly" || v === "monthly" || v === "quarterly" ? v : "daily";
 const asStatus = (v: string): RoutineStatus => (v === "paused" ? "paused" : "active");
 
-function serialize(row: RoutineRow, assignees: { userId: string; name: string }[]): Routine {
+/** Who is asking, and everybody below them in the reporting line. */
+interface Line {
+  userId: string;
+  isSuperadmin: boolean;
+  below: Set<string>;
+}
+
+async function lineOf({ userId, isSuperadmin }: AuthContext): Promise<Line> {
+  return { userId, isSuperadmin, below: isSuperadmin ? new Set() : await downlineUserIds(userId) };
+}
+
+/**
+ * Whoever made a routine, and everybody above them. Not whoever is above the people on
+ * it: a routine carries points, and somebody given one by their own manager must not be
+ * able to rewrite what it is worth.
+ */
+const mayEdit = (line: Line, row: RoutineRow) =>
+  line.isSuperadmin ||
+  row.createdBy === line.userId ||
+  (row.createdBy !== null && line.below.has(row.createdBy));
+
+/** Those, the people on it, and everybody above them. */
+const maySee = (line: Line, row: RoutineRow, assigneeIds: string[]) =>
+  mayEdit(line, row) || assigneeIds.some((id) => id === line.userId || line.below.has(id));
+
+function serialize(
+  row: RoutineRow,
+  assignees: { userId: string; name: string }[],
+  line: Line,
+): Routine {
   return {
     id: row.id,
     departmentId: row.departmentId,
@@ -56,14 +85,17 @@ function serialize(row: RoutineRow, assignees: { userId: string; name: string }[
     graceDays: row.graceDays,
     status: asStatus(row.status),
     createdBy: row.createdBy,
+    createdByName: row.createdByName,
     assignees,
+    mayEdit: mayEdit(line, row),
+    mayDelete: line.isSuperadmin || row.createdBy === line.userId,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
 }
 
 /** Attach assignees to a set of routine rows and serialize them. */
-async function withAssignees(rows: RoutineRow[]): Promise<Routine[]> {
+async function withAssignees(rows: RoutineRow[], line: Line): Promise<Routine[]> {
   const byRoutine = new Map<string, { userId: string; name: string }[]>();
   for (const a of await repo.assigneesFor(rows.map((r) => r.id))) {
     byRoutine.set(a.routineId, [
@@ -71,42 +103,56 @@ async function withAssignees(rows: RoutineRow[]): Promise<Routine[]> {
       { userId: a.userId, name: a.name },
     ]);
   }
-  return rows.map((r) => serialize(r, byRoutine.get(r.id) ?? []));
+  return rows.map((r) => serialize(r, byRoutine.get(r.id) ?? [], line));
 }
 
 /**
  * The managed list as a table: server-side filters, sort and paging.
  *
- * The rows a manager owns: what they created, or everything in the company for a
- * superadmin.
+ * What the caller made, and what anybody below them made or is on, at any depth.
+ * Everything in the company for a superadmin.
  */
 export async function listManagedPage(
   query: ResolvedListQuery,
   companyId: string,
-  userId: string,
-  isSuperadmin: boolean,
+  ctx: AuthContext,
 ): Promise<PaginatedResult<Routine>> {
+  const line = await lineOf(ctx);
   const { rows, total } = await repo.listManagedRoutines(
     query,
     companyId,
-    isSuperadmin ? null : userId,
+    line.isSuperadmin ? null : { userId: line.userId, below: [...line.below] },
   );
-  return toPaginatedResult(await withAssignees(rows), total, query);
+  return toPaginatedResult(await withAssignees(rows, line), total, query);
 }
 
 /** Routines assigned to the caller — the ones they complete. */
-export async function listAssigned(companyId: string, userId: string): Promise<Routine[]> {
-  return withAssignees(await repo.assignedTo(companyId, userId));
+export async function listAssigned(companyId: string, ctx: AuthContext): Promise<Routine[]> {
+  return withAssignees(await repo.assignedTo(companyId, ctx.userId), await lineOf(ctx));
 }
 
-export async function getRoutine(id: string, companyId: string): Promise<Routine> {
+export async function getRoutine(
+  id: string,
+  companyId: string,
+  ctx: AuthContext,
+): Promise<Routine> {
   const row = await repo.getRoutine(id, companyId);
-  if (!row) throw new AppError(404, ERROR_CODES.NOT_FOUND, "Routine not found");
+  const line = await lineOf(ctx);
   const assignees = (await repo.assigneesFor([id])).map((a) => ({
     userId: a.userId,
     name: a.name,
   }));
-  return serialize(row, assignees);
+  if (
+    !row ||
+    !maySee(
+      line,
+      row,
+      assignees.map((a) => a.userId),
+    )
+  ) {
+    throw new AppError(404, ERROR_CODES.NOT_FOUND, "Routine not found");
+  }
+  return serialize(row, assignees, line);
 }
 
 /**
@@ -208,7 +254,7 @@ export async function createRoutine(
     },
     input.assigneeIds,
   );
-  return getRoutine(id, companyId);
+  return getRoutine(id, companyId, ctx);
 }
 
 export async function updateRoutine(
@@ -220,8 +266,12 @@ export async function updateRoutine(
   const { userId, isSuperadmin } = ctx;
   const before = await repo.getRoutine(id, companyId);
   if (!before) throw new AppError(404, ERROR_CODES.NOT_FOUND, "Routine not found");
-  if (!isSuperadmin && before.createdBy !== userId) {
-    throw new AppError(403, ERROR_CODES.FORBIDDEN, "Only the routine's owner can edit it");
+  if (!mayEdit(await lineOf(ctx), before)) {
+    throw new AppError(
+      403,
+      ERROR_CODES.FORBIDDEN,
+      "Only whoever made this routine, or somebody above them, can change it",
+    );
   }
   if (input.assigneeIds) {
     // Who is on it already, so somebody who predates this rule is not locked out
@@ -263,7 +313,7 @@ export async function updateRoutine(
     },
     input.assigneeIds ?? null,
   );
-  return getRoutine(id, companyId);
+  return getRoutine(id, companyId, ctx);
 }
 
 export async function deleteRoutine(
@@ -399,9 +449,8 @@ export async function routineOccurrences(
   const routine = await repo.getRoutine(routineId, companyId);
   if (!routine) throw new AppError(404, ERROR_CODES.NOT_FOUND, "Routine not found");
   const assignees = await repo.assigneeIdsOf(routineId);
-  const mayView =
-    ctx.isSuperadmin || routine.createdBy === ctx.userId || assignees.includes(ctx.userId);
-  if (!mayView) throw new AppError(403, ERROR_CODES.FORBIDDEN, "You cannot see this routine");
+  if (!maySee(await lineOf(ctx), routine, assignees))
+    throw new AppError(403, ERROR_CODES.FORBIDDEN, "You cannot see this routine");
   return buildOccurrences([routine], from, to);
 }
 
@@ -511,8 +560,8 @@ async function writeAwardsFor(
 }
 
 /**
- * The manual award: a month's points scoped to the caller's own routines (or all, for a
- * superadmin). Used by the Team routines "Award" button.
+ * The manual award: a month's points for the routines the caller and their
+ * team made (or all, for a superadmin). Used by the Team routines "Award" button.
  */
 export async function awardMonth(
   ctx: AuthContext,
@@ -522,7 +571,7 @@ export async function awardMonth(
 ): Promise<{ count: number; points: number }> {
   const managed = ctx.isSuperadmin
     ? await repo.allRoutines(companyId)
-    : await repo.managedBy(companyId, ctx.userId);
+    : await repo.createdByAny(companyId, [ctx.userId, ...(await downlineUserIds(ctx.userId))]);
   const routineIds = managed.map((r) => r.id);
   const monthStart = `${year}-${pad2(month)}-01`;
   const monthEnd = month === 12 ? `${year + 1}-01-01` : `${year}-${pad2(month + 1)}-01`;

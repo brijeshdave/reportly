@@ -54,8 +54,7 @@ export async function routinesRoutes(fastify: FastifyInstance): Promise<void> {
     // Unpaged on purpose: My Routines groups every duty by cadence, and a page of
     // twenty would hide half of somebody's week. The ones you *manage* are a table
     // instead — see /routines/managed.
-    async (request) =>
-      routines.listAssigned(activeCompany(request.ctx!.companyId), request.ctx!.userId),
+    async (request) => routines.listAssigned(activeCompany(request.ctx!.companyId), request.ctx!),
   );
 
   // The team view. A table like every other list: filtered, sorted and paged by
@@ -76,8 +75,7 @@ export async function routinesRoutes(fastify: FastifyInstance): Promise<void> {
       routines.listManagedPage(
         await resolveListQuery(request.query, request.authUserId),
         activeCompany(request.ctx!.companyId),
-        request.ctx!.userId,
-        request.ctx!.isSuperadmin,
+        request.ctx!,
       ),
   );
 
@@ -114,7 +112,7 @@ export async function routinesRoutes(fastify: FastifyInstance): Promise<void> {
       },
     },
     async (request) =>
-      routines.getRoutine(request.params.id, activeCompany(request.ctx!.companyId)),
+      routines.getRoutine(request.params.id, activeCompany(request.ctx!.companyId), request.ctx!),
   );
 
   // One routine's occurrences with every assignee's completion — the compliance grid.
@@ -234,7 +232,7 @@ export async function routinesRoutes(fastify: FastifyInstance): Promise<void> {
     },
     async (request) => {
       const companyId = activeCompany(request.ctx!.companyId);
-      const before = await routines.getRoutine(request.params.id, companyId);
+      const before = await routines.getRoutine(request.params.id, companyId, request.ctx!);
       const routine = await routines.updateRoutine(
         request.params.id,
         companyId,
@@ -263,7 +261,7 @@ export async function routinesRoutes(fastify: FastifyInstance): Promise<void> {
     },
     async (request, reply) => {
       const companyId = activeCompany(request.ctx!.companyId);
-      const before = await routines.getRoutine(request.params.id, companyId);
+      const before = await routines.getRoutine(request.params.id, companyId, request.ctx!);
       await routines.deleteRoutine(
         request.params.id,
         companyId,

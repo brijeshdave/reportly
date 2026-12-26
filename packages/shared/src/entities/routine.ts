@@ -169,7 +169,12 @@ export const routineSchema = z
     graceDays: z.number().int().min(0).max(366),
     status: routineStatusSchema,
     createdBy: z.string().nullable(),
+    createdByName: z.string().nullable(),
     assignees: z.array(routineAssigneeSchema),
+    /** Whether the caller may change it: theirs, or made by somebody below them. */
+    mayEdit: z.boolean(),
+    /** Deleting takes its history too, so that stays with whoever made it. */
+    mayDelete: z.boolean(),
   })
   .merge(timestampsSchema);
 export type Routine = z.infer<typeof routineSchema>;

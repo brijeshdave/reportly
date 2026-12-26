@@ -119,10 +119,10 @@ const unassigned = sql`NOT EXISTS (
 
 /**
  * A page of tasks the caller may see: the ones assigned to them, the ones they
- * handed out, and anything on their downline's plate. `visibleUserIds` is null for a
+ * handed out, and anything their downline raised or has on its plate. `visibleUserIds` is null for a
  * caller who may see everybody (superadmin).
  *
- * A task with nobody on it is visible to whoever created it — otherwise planning
+ * A task with nobody on it is visible to whoever created it, and those above them — otherwise planning
  * work in advance would make it disappear the moment it was saved.
  */
 export async function listTasks(
@@ -163,7 +163,7 @@ export async function listTasks(
           : heldByAny(wantedPeople);
 
   const scope: SQL | undefined = visibleUserIds
-    ? sql`(${tasks.assignerId} = ${callerId} OR ${heldByAny(visibleUserIds)})`
+    ? or(inArray(tasks.assignerId, [callerId, ...visibleUserIds]), heldByAny(visibleUserIds))
     : undefined;
 
   const companyScope = companyId ? eq(tasks.companyId, companyId) : undefined;

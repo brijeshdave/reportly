@@ -122,6 +122,62 @@ const daily = (departmentId: string, assigneeIds: string[]) => ({
   assigneeIds,
 });
 
+describe("a head of department and the leads below them", () => {
+  /** Head over boss, boss over ravi. Boss makes the routine. */
+  async function threeDeep(admin: string) {
+    const { boss, ravi, sam, dept } = await fixture(admin);
+    const group = await makeGroup(admin, "Heads", "Manager");
+    const head = await makeUser(admin, "head", group);
+    await inject("PUT", `/departments/${dept.id}/members`, admin, {
+      members: [
+        { userId: head.id, rank: "hod", reportsToId: null },
+        { userId: boss.id, rank: "lead", reportsToId: head.id },
+        { userId: ravi.id, rank: "member", reportsToId: boss.id },
+        { userId: sam.id, rank: "member", reportsToId: null },
+      ],
+    });
+    const made = await inject("POST", "/routines", boss.cookie, daily(dept.id, [ravi.id]));
+    expect(made.statusCode, made.body).toBe(201);
+    return { head, boss, ravi, sam, dept, routine: made.json() };
+  }
+
+  it("lets the head see and change what a lead gave their own team", async () => {
+    const admin = await superadmin();
+    const { head, boss, ravi, sam, routine } = await threeDeep(admin);
+
+    const seen = (await inject("GET", "/routines/managed", head.cookie)).json().data;
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ createdByName: "boss", mayEdit: true, mayDelete: false });
+    const byHead = await inject(
+      "GET",
+      `/routines/managed?filters=${encodeURIComponent(JSON.stringify([{ field: "createdBy", op: "eq", value: head.id }]))}`,
+      head.cookie,
+    );
+    expect(byHead.json().data).toHaveLength(0);
+
+    const url = `/routines/${routine.id}`;
+    const days = `${url}/occurrences?from=2026-08-01&to=2026-08-03`;
+    expect((await inject("GET", days, head.cookie)).statusCode).toBe(200);
+    const changed = await inject("PATCH", url, head.cookie, { points: 3, assigneeIds: [ravi.id] });
+    expect(changed.statusCode, changed.body).toBe(200);
+    expect((await inject("DELETE", url, head.cookie)).statusCode).toBe(403);
+    expect((await inject("DELETE", url, boss.cookie)).statusCode).toBe(204);
+    // Nobody outside the line can open one by its address.
+    expect((await inject("GET", url, sam.cookie)).statusCode).toBe(404);
+  });
+
+  it("shows a lead what the head gave their people, but not to change", async () => {
+    const admin = await superadmin();
+    const { head, boss, ravi, sam, dept } = await threeDeep(admin);
+    const made = await inject("POST", "/routines", head.cookie, daily(dept.id, [boss.id, ravi.id]));
+    const url = `/routines/${made.json().id}`;
+    expect((await inject("GET", url, sam.cookie)).statusCode).toBe(404);
+    expect((await inject("GET", url, boss.cookie)).json()).toMatchObject({ mayEdit: false });
+    // Boss is on it: raising its worth would be paying themselves.
+    expect((await inject("PATCH", url, boss.cookie, { points: 9 })).statusCode).toBe(403);
+  });
+});
+
 describe("routines", () => {
   it("a manager creates a routine for their downline; a member cannot manage", async () => {
     const admin = await superadmin();
@@ -434,11 +490,11 @@ describe("routines", () => {
     });
     expect(updated.json()).toMatchObject({ title: "Boiler + pressure check", points: 3 });
 
-    // Another manager cannot edit boss's routine.
+    // Another manager does not even see that it is there.
     const other = await makeUser(admin, "otherboss", await makeGroup(admin, "M2", "Manager"));
     expect(
       (await inject("PATCH", `/routines/${id}`, other.cookie, { title: "Hijack" })).statusCode,
-    ).toBe(403);
+    ).toBe(404);
   });
 
   it("lists the routines a manager owns as a filtered, sorted, paged table", async () => {

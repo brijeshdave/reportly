@@ -98,6 +98,14 @@ const columns: TableColumn<Routine>[] = [
     },
   },
   {
+    id: "createdByName",
+    accessorKey: "createdByName",
+    header: "Made by",
+    enableSorting: false,
+    cell: ({ row }) =>
+      row.original.createdByName ?? <span className="text-muted-foreground">—</span>,
+  },
+  {
     id: "points",
     accessorKey: "points",
     header: "Points",
@@ -231,6 +239,19 @@ export function TeamRoutinesPage() {
         ),
       },
       {
+        field: "createdBy",
+        label: "Made by",
+        kind: "combobox",
+        options: [
+          { value: session.user.id, label: "Me" },
+          ...[...new Map((downline.data ?? []).map((m) => [m.userId, m])).values()].map((m) => ({
+            value: m.userId,
+            label: m.name,
+            hint: m.departmentName,
+          })),
+        ],
+      },
+      {
         // A routine carries its own site now. The filter keeps the ones stated at
         // that site, and — for routines written before the field existed — the ones
         // whose people work there, so an older duty does not vanish from the filter.
@@ -244,7 +265,7 @@ export function TeamRoutinesPage() {
       { field: "startDate", label: "Started", kind: "daterange" },
       { field: "createdAt", label: "Created", kind: "daterange" },
     ],
-    [myDepartments.data, downline.data, myLocations.data, session.companyId],
+    [myDepartments.data, downline.data, myLocations.data, session.companyId, session.user.id],
   );
 
   // The award runs automatically on the 2nd of each month; this is the manual re-run,
@@ -277,7 +298,7 @@ export function TeamRoutinesPage() {
     <>
       <PageHeader
         title="Team routines"
-        description="Recurring duties you give your team. Open one to see who is keeping up; points for on-time completions are added automatically on the 2nd of each month."
+        description="Recurring duties you and the people below you give out, and the ones your team is on. Open one to see who is keeping up; points for on-time completions are added automatically on the 2nd of each month."
         actions={
           <div className="flex items-center gap-2">
             <input

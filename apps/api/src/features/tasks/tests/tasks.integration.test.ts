@@ -692,6 +692,46 @@ describe("who is on a task", () => {
     expect(events.filter((e) => e.type === "task.assigned")).toHaveLength(0);
   });
 
+  it("shows it to whoever is above its author too, and lets them hand it out", async () => {
+    const admin = await superadmin();
+    const { lead, operator, outsider, dept } = await buildChain(admin);
+    const head = await makeUser(
+      admin,
+      "Asha Head",
+      "asha",
+      await makeGroup(admin, "Heads", "Manager"),
+    );
+    await inject("PUT", `/departments/${dept.id}/members`, admin, {
+      members: [
+        { userId: head.id, rank: "hod" },
+        { userId: lead.id, rank: "lead", reportsToId: head.id },
+        { userId: operator.id, rank: "member", reportsToId: lead.id },
+        { userId: outsider.id, rank: "lead" },
+      ],
+    });
+    const { id } = (
+      await inject("POST", "/tasks", lead.cookie, {
+        locationId: siteId,
+        dueAt: new Date(Date.now() + 86_400_000).toISOString(),
+        title: "Order the replacement seals",
+        assigneeIds: [],
+      })
+    ).json();
+    const ids = async (cookie: string) =>
+      (await inject("GET", "/tasks", cookie)).json().data.map((t: { id: string }) => t.id);
+    // The site narrows what the line admits, so the head has to work there.
+    const sites = (await inject("GET", "/locations", admin))
+      .json()
+      .map((l: { id: string }) => l.id);
+    await inject("PUT", `/users/${head.id}/locations`, admin, { ids: sites });
+    expect(await ids(head.cookie)).toContain(id);
+    expect(await ids(outsider.cookie)).not.toContain(id);
+    const handed = await inject("PATCH", `/tasks/${id}`, head.cookie, {
+      assigneeIds: [operator.id],
+    });
+    expect(handed.statusCode, handed.body).toBe(200);
+  });
+
   it("finds the unassigned ones with the assignee filter", async () => {
     const admin = await superadmin();
     const { lead, operator } = await buildChain(admin);
