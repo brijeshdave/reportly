@@ -4,6 +4,7 @@
 // superadmin status. Downstream code reads only the resolved ctx.
 import {
   ALL_PERMISSIONS,
+  PERMISSIONS,
   SYSTEM_ROLES_SETTING,
   type AuthContext,
   type Permission,
@@ -64,6 +65,39 @@ export async function hasCompanyAccess(userId: string, companyId: string): Promi
   return rows.length > 0;
 }
 
+/** What the person's groups grant, whatever company they are in. */
+async function grantsOf(userId: string): Promise<Permission[]> {
+  const groupIds = await userGroupIds(userId);
+  if (groupIds.length === 0) return [];
+
+  // With the shipped roles switched off, they confer nothing — the assignments stay
+  // in the database untouched, so the switch is reversible, and this is the one place
+  // that has to honour it. A custom role is unaffected either way.
+  const systemRoles = await getSystemSetting(SYSTEM_ROLES_SETTING);
+  const rows = await db
+    .selectDistinct({ key: permissionsTable.key })
+    .from(groupRoles)
+    .innerJoin(roles, eq(roles.id, groupRoles.roleId))
+    .innerJoin(rolePermissions, eq(rolePermissions.roleId, groupRoles.roleId))
+    .innerJoin(permissionsTable, eq(permissionsTable.id, rolePermissions.permissionId))
+    .where(
+      and(
+        inArray(groupRoles.groupId, groupIds),
+        systemRoles.enabled ? undefined : eq(roles.isSystem, false),
+      ),
+    );
+  return rows.map((r) => r.key as Permission);
+}
+
+/** Whether the person may go on working while the app is closed for maintenance. */
+export async function mayWorkInMaintenance(userId: string): Promise<boolean> {
+  if (await isSuperadmin(userId)) return true;
+  const grants = await grantsOf(userId);
+  return (
+    grants.includes(PERMISSIONS.MAINTENANCE_WORK) || grants.includes(PERMISSIONS.MAINTENANCE_MANAGE)
+  );
+}
+
 export async function buildAuthContext(
   userId: string,
   companyId: string | null,
@@ -94,26 +128,8 @@ export async function buildAuthContext(
   // grants what you may do, but not where.
   if (!(await hasCompanyAccess(userId, companyId))) return empty;
 
-  const groupIds = await userGroupIds(userId);
-  if (groupIds.length === 0) return empty;
-
-  // With the shipped roles switched off, they confer nothing — the assignments stay
-  // in the database untouched, so the switch is reversible, and this is the one place
-  // that has to honour it. A custom role is unaffected either way.
-  const systemRoles = await getSystemSetting(SYSTEM_ROLES_SETTING);
-
-  const permRows = await db
-    .selectDistinct({ key: permissionsTable.key })
-    .from(groupRoles)
-    .innerJoin(roles, eq(roles.id, groupRoles.roleId))
-    .innerJoin(rolePermissions, eq(rolePermissions.roleId, groupRoles.roleId))
-    .innerJoin(permissionsTable, eq(permissionsTable.id, rolePermissions.permissionId))
-    .where(
-      and(
-        inArray(groupRoles.groupId, groupIds),
-        systemRoles.enabled ? undefined : eq(roles.isSystem, false),
-      ),
-    );
+  const grants = await grantsOf(userId);
+  if (grants.length === 0) return empty;
 
   const locRows = await db
     .select({ locationId: userLocations.locationId })
@@ -128,7 +144,7 @@ export async function buildAuthContext(
   return {
     userId,
     companyId,
-    permissions: permRows.map((r) => r.key as Permission),
+    permissions: grants,
     locationIds,
     isSuperadmin: false,
     debug,

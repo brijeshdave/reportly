@@ -665,4 +665,11 @@ The attachment store, on its own schedule and its own retention.
 Retention is a **count of copies kept**, not an age — the oldest is dropped when a
 new one lands. A restore path exists for both; see
 [Operations](operations.md) for how to actually run one, and test it before you
-need it.
+need it. A database restore puts the app in
+[maintenance mode](operations.md#maintenance-mode) and leaves it there.
+
+## Maintenance mode
+
+**System → Maintenance mode** (`maintenance:manage`, a superadmin's). It is not a stored
+setting: it lives in Redis, so that restoring the database cannot change it.
+`maintenance:work` lets somebody go on working during it.

@@ -2,12 +2,14 @@
 // Restoring from a backup — the destructive half. A database restore runs pg_restore
 // --clean into the live database; a files restore unpacks a tar.gz back over the upload
 // store. Superadmin only, single-flight, and the routes demand a typed confirmation.
-// A DB restore drops and recreates objects, so it belongs in a quiet window.
+// A DB restore closes the app first (core/maintenance-mode.ts) and leaves it closed.
 import { ERROR_CODES, type AuthContext, type BackupKind } from "@reportly/shared";
 
 import { env } from "@/core/env.js";
 import { AppError } from "@/core/errors.js";
 import { logger } from "@/core/logger.js";
+import { whileRestoring } from "@/core/maintenance-mode.js";
+import { forgetCachedSettings } from "@/core/settings/service.js";
 import { activeStorage } from "@/core/storage/index.js";
 import { localRoot } from "@/core/storage/local.js";
 import {
@@ -87,7 +89,10 @@ async function restoreFilesArchive(archive: Buffer): Promise<void> {
 
 async function restore(kind: BackupKind, bytes: Buffer): Promise<void> {
   if (kind === "files") await restoreFilesArchive(bytes);
-  else await restoreDatabaseDump(bytes);
+  else {
+    await whileRestoring(() => restoreDatabaseDump(bytes));
+    await forgetCachedSettings();
+  }
 }
 
 /** Restore a stored backup by id. */

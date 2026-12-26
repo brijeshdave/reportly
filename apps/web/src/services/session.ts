@@ -41,6 +41,8 @@ export interface Session {
    * refuses the caller until they change it, so the app must take them there.
    */
   passwordExpired: boolean;
+  /** Whether they may go on working while the app is closed for maintenance. */
+  mayWorkInMaintenance?: boolean;
   /**
    * How much of the queue feature this server exposes — `off`, `read`, `manage`.
    *

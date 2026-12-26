@@ -20,6 +20,9 @@ describe("permissionsFor", () => {
     expect(admin).not.toContain("backups:manage");
     expect(admin).not.toContain("debug:toggle");
     expect(admin).not.toContain("features:manage");
+    // Staying in while the app is closed is given to people on purpose.
+    expect(admin).not.toContain("maintenance:manage");
+    expect(admin).not.toContain("maintenance:work");
     // Nor does any job-shaped role: what a company gets is the superadmin's.
     expect(AREA_ROLES.filter((r) => r.permissions.includes("features:manage"))).toEqual([]);
     expect(admin).toContain("users:update");

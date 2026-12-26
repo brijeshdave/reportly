@@ -129,6 +129,7 @@ describe("visibleNavGroups", () => {
       "Messages",
       "Audit",
       "Backups",
+      "Maintenance mode",
       "Queues",
     ]);
   });

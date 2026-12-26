@@ -176,7 +176,8 @@ describe("three-tier area roles", () => {
         !p.endsWith(":delete") &&
         p !== PERMISSIONS.BACKUPS_MANAGE &&
         p !== PERMISSIONS.DEBUG_TOGGLE &&
-        p !== PERMISSIONS.FEATURES_MANAGE,
+        p !== PERMISSIONS.FEATURES_MANAGE &&
+        !p.startsWith("maintenance:"),
     );
     expect(missing).toEqual([]);
   });

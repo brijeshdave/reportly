@@ -5,6 +5,7 @@ import { queryOptions } from "@tanstack/react-query";
 
 import { fetchAuthConfig, fetchEnabledSsoProviders } from "@/services/auth.js";
 import { fetchDebugStatus } from "@/services/debug.js";
+import { fetchMaintenance } from "@/services/maintenance.js";
 import { fetchSession } from "@/services/session.js";
 import { fetchUnreadCount } from "@/services/notifications.js";
 import { fetchMyPreferences, fetchPasswordRules } from "@/services/settings.js";
@@ -12,6 +13,7 @@ import { fetchMyPreferences, fetchPasswordRules } from "@/services/settings.js";
 export const queryKeys = {
   session: ["session"] as const,
   preferences: ["preferences"] as const,
+  maintenance: ["maintenance"] as const,
   debug: ["debug"] as const,
   ssoProviders: ["sso-providers"] as const,
   passwordRules: ["password-rules"] as const,
@@ -46,6 +48,15 @@ export const preferencesQuery = queryOptions({
   queryFn: fetchMyPreferences,
   retry: false,
   staleTime: 5 * 60_000,
+});
+
+/** Asked for ever, because maintenance starts and ends while nobody touches the screen. */
+export const maintenanceQuery = queryOptions({
+  queryKey: queryKeys.maintenance,
+  queryFn: fetchMaintenance,
+  retry: false,
+  refetchInterval: (query) => ((query.state.data?.phase ?? "off") === "off" ? 30_000 : 10_000),
+  refetchOnWindowFocus: true,
 });
 
 export const debugQuery = queryOptions({

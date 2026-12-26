@@ -75,6 +75,9 @@ const NEVER_BELOW_SUPERADMIN: readonly Permission[] = [
   PERMISSIONS.DEBUG_TOGGLE,
   // What the installation offers at all, decided above whoever administers it.
   PERMISSIONS.FEATURES_MANAGE,
+  // Closing the app to everybody, and staying in while it is closed.
+  PERMISSIONS.MAINTENANCE_MANAGE,
+  PERMISSIONS.MAINTENANCE_WORK,
 ];
 
 // System roles and the permissions they grant, as a ladder over the whole system:
@@ -299,6 +302,7 @@ export const SINGLE_TIER_ROLES = [
   "Memo admin",
   "Points & leaderboard viewer",
   "Backup operator",
+  "Maintenance mode access",
   "Insights viewer",
   "Analytics viewer",
   "Queue viewer",
@@ -327,6 +331,7 @@ export const STARTER_GROUPS: { name: string; roles: string[] }[] = [
     roles: ["Internet links editor", "Internet link reports viewer"],
   },
   { name: "Management pack team", roles: ["Insights viewer", "Management pack exporter"] },
+  { name: "Maintenance mode team", roles: ["Maintenance mode access"] },
   { name: "Memo issuers", roles: ["Memo issuer"] },
   { name: "Memo administrators", roles: ["Memo admin"] },
 ];
@@ -947,6 +952,11 @@ export const AREA_ROLES: { name: string; permissions: Permission[] }[] = [
     // database, and it was previously reachable only by being a full Admin.
     name: "Backup operator",
     permissions: [PERMISSIONS.BACKUPS_MANAGE],
+  },
+  {
+    // Only keeps the door open. What they may do inside comes from their other roles.
+    name: "Maintenance mode access",
+    permissions: [PERMISSIONS.MAINTENANCE_WORK],
   },
   {
     // The person at the bench: installs parts, books them back in, and records

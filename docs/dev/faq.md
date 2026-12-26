@@ -94,6 +94,14 @@ so a database dump does not carry a usable one. Changing that secret means pasti
 the token again. Not covered: a scheduled run never deletes here, and nothing is ever
 written back.
 
+### Where does maintenance mode live?
+
+In Redis, read by `core/maintenance-mode.ts`, because a restore replaces the database. The
+gate is in `authenticate`: everything answers 503 `MAINTENANCE` except `/me`, and signing in
+is not gated. While a restore runs, a second key closes even that, before anything reads the
+database. A new background worker must be passed to `holdDuringMaintenance` in `server.ts`.
+`core/queue/maintenance.ts` is something else: the housekeeping queue.
+
 ### How does an internet link's webhook stay safe?
 
 `POST /isp/hook/:id` is the one route that writes without a session. The id only says

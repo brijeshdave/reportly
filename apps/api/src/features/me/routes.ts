@@ -16,6 +16,7 @@ import {
   userDepartmentSchema,
 } from "@reportly/shared";
 
+import { mayWorkInMaintenance } from "@/core/auth/context.js";
 import { db } from "@/core/db/index.js";
 import { env } from "@/core/env.js";
 import { colleaguesOf } from "@/features/departments/repo.js";
@@ -189,6 +190,8 @@ export async function meRoutes(app: FastifyInstance): Promise<void> {
         companies: accessibleCompanies,
         locationIds: ctx.locationIds,
         permissions: ctx.permissions,
+        // What the web app needs to choose between the maintenance page and the app.
+        mayWorkInMaintenance: await mayWorkInMaintenance(ctx.userId),
         // Every other endpoint refuses an expired caller; the web app reads this
         // to send them straight to the change-password screen.
         passwordExpired: request.passwordExpired ?? false,

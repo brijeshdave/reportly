@@ -27,6 +27,7 @@ export function RestoreDialog({
   const [done, setDone] = useState(false);
 
   const isUpload = target === "upload";
+  const isDatabase = (isUpload ? kind : target.kind) === "database";
 
   const restore = useMutation({
     mutationFn: () => (isUpload ? restoreUpload(kind, file!) : restoreBackup(target.id)),
@@ -61,8 +62,14 @@ export function RestoreDialog({
               </strong>{" "}
               with the backup
               {isUpload ? " you upload" : ` taken ${formatDateTime(target.createdAt)}`}. It cannot
-              be undone. A database restore drops and recreates objects, so do it in a quiet window.
+              be undone.
             </p>
+            {isDatabase ? (
+              <p className="mt-2 text-sm text-muted-foreground">
+                Reportly closes for everybody at once and stays in maintenance mode afterwards, so
+                you can look at what came back before you let people in.
+              </p>
+            ) : null}
           </div>
         </div>
 
@@ -101,7 +108,13 @@ export function RestoreDialog({
         </label>
 
         {restore.error ? <ErrorAlert error={restore.error} /> : null}
-        {done ? <Alert tone="success">Restore complete. You may need to reload.</Alert> : null}
+        {done ? (
+          <Alert tone="success">
+            {isDatabase
+              ? "Restore complete. Reportly is still in maintenance mode: look around, then end it under Maintenance mode."
+              : "Restore complete. You may need to reload."}
+          </Alert>
+        ) : null}
 
         <div className="flex justify-end gap-2">
           <Button variant="ghost" size="sm" onClick={onClose}>

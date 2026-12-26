@@ -513,6 +513,12 @@ export const PERMISSIONS = {
   // service, since it replaces live data.
   BACKUPS_MANAGE: "backups:manage",
 
+  // Maintenance mode closes the app to everybody else. `manage` starts and ends it, and
+  // is a superadmin's like the feature switches. `work` is for whoever helps meanwhile,
+  // and is in no broad role: it is given to people on purpose.
+  MAINTENANCE_MANAGE: "maintenance:manage",
+  MAINTENANCE_WORK: "maintenance:work",
+
   // The background queues — email, notifications, maintenance, backups, the
   // month-end award run. Three grants, because they are three different
   // authorities over the same screen.

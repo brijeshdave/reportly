@@ -4,6 +4,7 @@
 import { BookOpen } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { MaintenanceNotice } from "@/components/maintenance.js";
 import { DOCS_URL } from "@/lib/docs-url.js";
 
 export function AuthLayout({
@@ -30,6 +31,7 @@ export function AuthLayout({
           ) : null}
         </div>
 
+        <MaintenanceNotice />
         <div className="rounded-2xl border border-border bg-card p-6 shadow-sm">{children}</div>
 
         {footer ? <p className="mt-5 text-center text-sm text-muted-foreground">{footer}</p> : null}

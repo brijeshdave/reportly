@@ -20,6 +20,8 @@ export const ERROR_CODES = {
    * enrolment routes stay open, so this is a forced enrolment and never a lockout.
    */
   TWO_FACTOR_REQUIRED: "TWO_FACTOR_REQUIRED",
+  /** The app is closed for maintenance. `details` says until when and why. */
+  MAINTENANCE: "MAINTENANCE",
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

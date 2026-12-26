@@ -26,6 +26,7 @@ import { getCompany } from "@/features/companies/service.js";
 import { buildTemplate, parseCsv, parseXlsx } from "@/features/isp/import-parse.js";
 import { importLinks } from "@/features/isp/import.js";
 import * as isp from "@/features/isp/service.js";
+import { assertNotRestoring } from "@/core/maintenance-mode.js";
 import { consumeRateLimit } from "@/lib/rate-limit.js";
 
 const tags = ["ISP monitoring"];
@@ -75,6 +76,8 @@ export async function ispRoutes(fastify: FastifyInstance): Promise<void> {
       },
     },
     async (request) => {
+      // Taken during maintenance, but there is nowhere to write one during a restore.
+      await assertNotRestoring();
       await consumeRateLimit(`isp-hook:ip:${request.ip}`, 300, 60);
       await consumeRateLimit(`isp-hook:link:${request.params.id}`, 60, 60);
       return isp.receive(request.params.id, secretOf(request), request.body);

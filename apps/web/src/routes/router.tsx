@@ -1110,6 +1110,16 @@ const memoPersonRoute = createRoute({
   },
 });
 
+const maintenanceRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: "/settings/maintenance",
+  beforeLoad: requirePermission(PERMISSIONS.MAINTENANCE_MANAGE),
+  component: lazyRouteComponent(
+    () => import("@/routes/settings/maintenance-page.js"),
+    "MaintenanceModePage",
+  ),
+});
+
 const featuresRoute = createRoute({
   getParentRoute: () => authedRoute,
   path: "/settings/features",
@@ -1295,6 +1305,7 @@ const routeTree = rootRoute.addChildren([
     reportConfigRoute,
     tagsRoute,
     settingsRoute,
+    maintenanceRoute,
     featuresRoute,
     deviceSyncRoute,
     printLogRoute,

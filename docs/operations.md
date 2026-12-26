@@ -118,10 +118,45 @@ volume or an object store to run and to back up. They ride along with the dump a
 The browser shrinks each one to 256px before uploading, so budget roughly **30 KB per
 person who sets one**: ten thousand users is a few hundred megabytes, not gigabytes.
 
-Restore with `psql "$DATABASE_URL" < dump.sql`, then run `cli migrate`.
+A restore from the **Backups** screen closes the app by itself. By hand, close it first:
+
+```bash
+pnpm --filter @reportly/api cli maintenance on --message "Restoring" --minutes 30
+psql "$DATABASE_URL" < dump.sql
+pnpm --filter @reportly/api cli migrate
+pnpm --filter @reportly/api cli maintenance off
+```
 
 > `docker compose down -v` deletes the Postgres **and** Redis volumes. There is no
 > confirmation prompt. Use `docker compose down` (no `-v`) to stop the stack.
+
+### Maintenance mode
+
+**System → Maintenance mode** closes Reportly to everybody except superadmins and people
+with `maintenance:work`. Give that with the **Maintenance mode access** role, or by putting
+someone in the **Maintenance mode team** group. It only keeps the door open: what they can do
+inside comes from their other roles.
+
+- **Planned.** People already working get a countdown, 5 minutes unless you change it. Then
+  their screen turns into the maintenance page with your message and the expected end. They
+  can still sign in, and see the same page. It opens again by itself.
+- **Database restore.** Closes at once, with no warning. While the restore runs nobody can
+  use anything, superadmins included. Afterwards the app stays closed, whether the restore
+  worked or not, until a superadmin ends it.
+- **A banner** stays on every screen for those working inside.
+- **Background work waits**: reminders, emails, notifications, syncs and scheduled backups.
+  They go out when it ends. That includes password reset emails.
+- **Internet link webhooks are still taken**, except while a restore is running. A tool that
+  does not try again loses that signal; record it by hand.
+
+The expected end is only shown to people. Nothing ends maintenance but you.
+
+If nobody who may end it can sign in, use the server:
+
+```bash
+pnpm --filter @reportly/api cli maintenance status
+pnpm --filter @reportly/api cli maintenance off
+```
 
 ### Working on a copy of production, safely
 

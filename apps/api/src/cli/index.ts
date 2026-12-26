@@ -9,6 +9,7 @@
 //   pnpm --filter @reportly/api cli storage:migrate [--dry-run]
 //   pnpm --filter @reportly/api cli doctor
 //   pnpm --filter @reportly/api cli backup:database
+//   pnpm --filter @reportly/api cli maintenance <on|off|status> [--message "..."] [--minutes N]
 //   pnpm --filter @reportly/api cli restore:dev --file <dump> [--logs <dump>] --confirm "..."
 //   pnpm --filter @reportly/api cli seed:demo
 import { eq } from "drizzle-orm";
@@ -27,6 +28,7 @@ import { users, companies } from "@/core/db/schema.js";
 import { seedDemoData } from "@/core/db/seed/demo.js";
 import { seedDatabase } from "@/core/db/seed/index.js";
 import { env } from "@/core/env.js";
+import { endMaintenance, maintenance, setMaintenance } from "@/core/maintenance-mode.js";
 import { runLogMigrations } from "@/core/logdb/migrate.js";
 import { runSeedActivity } from "@/cli/seed-activity.js";
 import { closeNotificationQueue } from "@/core/queue/notifications.js";
@@ -37,7 +39,8 @@ const command = process.argv[2];
 
 const USAGE =
   "Usage: cli <migrate|seed|reset-superadmin [--password-stdin]|reset-2fa <email>|" +
-  "storage:migrate [--dry-run]|doctor|backup:database|unlock <username|email|ip>|" +
+  "storage:migrate [--dry-run]|doctor|backup:database|" +
+  "maintenance <on|off|status> [--message <text>] [--minutes <expected length>]|unlock <username|email|ip>|" +
   "restore:dev --file <dump> [--logs <dump>] --confirm <phrase>|" +
   "seed:demo|seed:demo-cartridges [companyId]|" +
   "seed:activity [--from YYYY-MM-DD --to YYYY-MM-DD | --months N] " +
@@ -63,6 +66,38 @@ async function onlyCompanyId(): Promise<string> {
       ? "No companies exist yet — run `cli seed` first."
       : `Name the company: ${rows.map((row) => `${row.name} (${row.id})`).join(", ")}`,
   );
+}
+
+/**
+ * Maintenance mode from the server: for a restore done by hand, or when nobody who may
+ * end it can sign in. Reads and writes Redis only, so it works with no database at all.
+ */
+async function switchMaintenance(to: string | undefined): Promise<void> {
+  if (to === "on") {
+    const minutes = flag("minutes");
+    if (minutes !== undefined && !(Number(minutes) > 0)) {
+      console.error("--minutes needs a number above nought.");
+      process.exitCode = 1;
+      return;
+    }
+    const now = Date.now();
+    await setMaintenance({
+      startsAt: new Date(now).toISOString(),
+      expectedEnd: minutes ? new Date(now + Number(minutes) * 60_000).toISOString() : null,
+      message: flag("message")?.slice(0, 500) ?? null,
+      reason: "planned",
+    });
+  } else if (to === "off") {
+    await endMaintenance();
+  } else if (to !== "status") {
+    console.error('Use: cli maintenance <on|off|status> [--message "..."] [--minutes N]');
+    process.exitCode = 1;
+    return;
+  }
+  const state = await maintenance();
+  const words = { on: "ON", off: "off", planned: `announced for ${state.startsAt}` };
+  console.log(`Maintenance mode is ${words[state.phase]}.`);
+  if (state.restoring) console.log("A restore is running.");
 }
 
 /**
@@ -245,6 +280,9 @@ async function main(): Promise<void> {
       );
       break;
     }
+    case "maintenance":
+      await switchMaintenance(process.argv[3]);
+      break;
     case "doctor":
       // Exit non-zero on a failure so a deploy script can gate on it.
       if (!(await runDoctor())) process.exitCode = 1;

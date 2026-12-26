@@ -157,6 +157,13 @@ const ELSEWHERE: Omit<SettingHit, "id">[] = [
     target: { to: "/backups" },
     permission: PERMISSIONS.BACKUPS_MANAGE,
   },
+  {
+    label: "Maintenance mode",
+    where: "System › Maintenance mode",
+    words: "maintenance close shut lock downtime banner warning restore",
+    target: { to: "/settings/maintenance" },
+    permission: PERMISSIONS.MAINTENANCE_MANAGE,
+  },
   ...FEATURE_SWITCHES.map((feature) => ({
     label: `${feature.label}: on or off`,
     where: "System › Features",

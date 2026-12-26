@@ -21,6 +21,14 @@ import {
 
 const CACHE_TTL_SECONDS = 300;
 
+/** Drop every cached setting, for when the database under them has been replaced. */
+export async function forgetCachedSettings(): Promise<void> {
+  const stream = redis.scanStream({ match: "settings:*", count: 500 });
+  for await (const keys of stream as AsyncIterable<string[]>) {
+    if (keys.length > 0) await redis.del(...keys);
+  }
+}
+
 /**
  * The scope is part of the key, not just the id.
  *

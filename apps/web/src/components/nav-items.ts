@@ -18,6 +18,7 @@ import {
   Clock,
   Coins,
   ContactRound,
+  Construction,
   DatabaseBackup,
   Layers,
   Factory,
@@ -355,6 +356,12 @@ export const NAV_GROUPS: NavGroup[] = [
         to: "/backups",
         icon: DatabaseBackup,
         permission: PERMISSIONS.BACKUPS_MANAGE,
+      },
+      {
+        label: "Maintenance mode",
+        to: "/settings/maintenance",
+        icon: Construction,
+        permission: PERMISSIONS.MAINTENANCE_MANAGE,
       },
       // Hidden unless the server has QUEUE_ADMIN set as well — see visibleNavGroups.
       { label: "Queues", to: "/queues", icon: Layers, permission: PERMISSIONS.QUEUES_VIEW },

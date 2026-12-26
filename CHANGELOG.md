@@ -18,6 +18,16 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   can run daily. Names that differ are matched on their own tab, types can be created
   from categories, and devices Snipe-IT lacks can be removed. Off until a superadmin switches it on.
 
+- **Maintenance mode.** Close the app to everybody but superadmins and people with the new
+  Maintenance mode access role, with a message, an expected end and a 5-minute countdown. Others can
+  sign in and see why. Restoring a database starts it at once, and it stays on until a
+  superadmin ends it. `cli maintenance on|off|status` does the same from the server.
+- **Several webhooks for one internet link**, each named, with its own secret. Existing ones
+  keep working. A tool that should call regularly and stops is reported once, without calling
+  the link down, and an outage nobody recorded can be entered whole.
+- **Team routines** shows what everybody below you made or was given, with who made it, and lets
+  you change it. The task list also shows tasks people below you made and gave to nobody.
+
 - **Ready-made groups** for the optional features: Device sync managers, Printer counter
   team, Storage log team, Internet links team, Management pack team, Memo issuers and Memo
   administrators. They start empty, and one you rename or delete is not put back.
@@ -125,6 +135,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Escape closes a picker** even when the option just clicked has dropped out of its list.
 - **Settings in `.env` that the container never saw.** `compose.prod.yaml` listed the
   variables it passed, and sixteen of thirty-eight had fallen out of that list —
   including `TRUST_PROXY` and `QUEUE_ADMIN`. Setting one produced no error: the

@@ -21,7 +21,7 @@ import {
   clearOnSuccess,
   recordFailure,
 } from "@/core/auth/login-throttle.js";
-import { isSuperadmin } from "@/core/auth/context.js";
+import { isSuperadmin, mayWorkInMaintenance } from "@/core/auth/context.js";
 import { twoFactorRequirement, type TwoFactorRequirement } from "@/core/auth/two-factor-policy.js";
 import { authAction, recordAuthEvent } from "@/core/auth/events.js";
 import { env } from "@/core/env.js";
@@ -31,6 +31,7 @@ import { isCompanyActive } from "@/features/companies/active.js";
 import { announceLockout, noteSignIn } from "@/features/users/service.js";
 import { isCompanyOwnedPath } from "@/features/companies/scoped-routes.js";
 import { AppError } from "@/core/errors.js";
+import { assertNotRestoring, closedError, maintenance } from "@/core/maintenance-mode.js";
 import { setRequestActor } from "@/core/request-context.js";
 import { getSystemSetting } from "@/core/settings/service.js";
 
@@ -108,6 +109,17 @@ async function enforceTwoFactor(request: FastifyRequest, userId: string): Promis
     ERROR_CODES.TWO_FACTOR_REQUIRED,
     "Two-factor authentication is required on this account. Set it up to continue.",
   );
+}
+
+/**
+ * Maintenance mode: everything closes but `/me`, which is how the web app learns that
+ * this person may not come in. Signing in lives under /auth/* and stays open, so anybody
+ * can still see why the app is closed and until when.
+ */
+async function enforceMaintenance(request: FastifyRequest, userId: string): Promise<void> {
+  if (request.routeOptions.url === ME_ROUTE) return;
+  const state = await maintenance();
+  if (state.phase === "on" && !(await mayWorkInMaintenance(userId))) throw closedError(state);
 }
 
 /** Anything that could add to, change or remove data. */
@@ -244,6 +256,7 @@ export async function registerAuth(app: FastifyInstance): Promise<void> {
     method: ["GET", "POST"],
     url: `${AUTH_BASE_PATH}/*`,
     handler: async (request: FastifyRequest, reply: FastifyReply) => {
+      await assertNotRestoring();
       // Throttle the credential doors ourselves, keyed by username *and* address —
       // see core/auth/login-throttle.ts for why better-auth's IP-only bucket was
       // refusing correct passwords for everybody behind one office NAT.
@@ -338,6 +351,8 @@ export async function registerAuth(app: FastifyInstance): Promise<void> {
   });
 
   app.decorate("authenticate", async function (request: FastifyRequest) {
+    // First, because everything below reads the database being replaced.
+    await assertNotRestoring();
     const session = await getAuth().api.getSession({ headers: toHeaders(request.headers) });
     if (!session) {
       throw new AppError(401, ERROR_CODES.UNAUTHENTICATED, "Authentication required");
@@ -354,6 +369,7 @@ export async function registerAuth(app: FastifyInstance): Promise<void> {
     // System debug applies to everyone; a user may additionally enable it for self.
     if (!request.debugMode) request.debugMode = await resolveDebug(session.user.id);
 
+    await enforceMaintenance(request, session.user.id);
     await enforcePasswordExpiry(request, session.user.id);
     await enforceTwoFactor(request, session.user.id);
   });

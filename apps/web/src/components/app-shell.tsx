@@ -23,6 +23,7 @@ import { Suspense, useState, useEffect } from "react";
 import { Avatar } from "@/components/avatar.js";
 import { Toaster } from "@/components/toaster.js";
 import { ErrorBoundary } from "@/components/error-boundary.js";
+import { MaintenanceBanner, MaintenancePage } from "@/components/maintenance.js";
 import { NotificationBell } from "@/components/notification-bell.js";
 import { hiddenPages } from "@/components/page-finder/finder-items.js";
 import { PageFinder } from "@/components/page-finder/page-finder.js";
@@ -39,7 +40,7 @@ import { Badge, Button } from "@/components/ui/primitives.js";
 import { Alert } from "@/components/ui/form.js";
 import { cn } from "@/lib/cn.js";
 import { useMenuGroups } from "@/hooks/use-menu-groups.js";
-import { preferencesQuery, sessionQuery } from "@/lib/queries.js";
+import { maintenanceQuery, preferencesQuery, sessionQuery } from "@/lib/queries.js";
 import { setActiveCompanyId } from "@/services/http.js";
 import { signOut } from "@/services/session.js";
 
@@ -203,16 +204,19 @@ function ThemeToggle() {
   );
 }
 
-function UserMenu() {
-  const { data: session } = useSuspenseQuery(sessionQuery);
+function useSignOut() {
   const queryClient = useQueryClient();
-  const [open, setOpen] = useState(false);
-
-  const signOutNow = async () => {
+  return async () => {
     await signOut();
     queryClient.clear();
     window.location.assign("/login");
   };
+}
+
+function UserMenu() {
+  const { data: session } = useSuspenseQuery(sessionQuery);
+  const [open, setOpen] = useState(false);
+  const signOutNow = useSignOut();
 
   return (
     <div className="relative">
@@ -461,6 +465,13 @@ function TwoFactorCountdown() {
 
 export function AppShell() {
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const { data: session } = useSuspenseQuery(sessionQuery);
+  const { data: maintenance } = useQuery(maintenanceQuery);
+  const signOutNow = useSignOut();
+
+  if (maintenance?.phase === "on" && session.mayWorkInMaintenance === false) {
+    return <MaintenancePage state={maintenance} onSignOut={signOutNow} />;
+  }
 
   return (
     // Mounted once, around everything: a save confirmation outlives the form that
@@ -470,47 +481,50 @@ export function AppShell() {
       {/* No background fill on this root: the body carries the theme's gradient
           wash, and the sidebar and topbar are opaque cards on top of it, so it
           shows through behind the main content. */}
-      <div className="flex h-screen overflow-hidden">
-        <aside className="hidden w-64 shrink-0 lg:block">
-          <Sidebar />
-        </aside>
+      <div className="flex h-screen flex-col overflow-hidden">
+        <MaintenanceBanner />
+        <div className="flex min-h-0 flex-1">
+          <aside className="hidden w-64 shrink-0 lg:block">
+            <Sidebar />
+          </aside>
 
-        {drawerOpen ? (
-          <div className="fixed inset-0 z-40 lg:hidden">
-            <div
-              className="absolute inset-0 bg-foreground/40"
-              onClick={() => setDrawerOpen(false)}
-              aria-hidden="true"
-            />
-            <div className="absolute inset-y-0 left-0 w-72" role="dialog" aria-label="Navigation">
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="Close navigation"
-                className="absolute right-2 top-2 z-10"
+          {drawerOpen ? (
+            <div className="fixed inset-0 z-40 lg:hidden">
+              <div
+                className="absolute inset-0 bg-foreground/40"
                 onClick={() => setDrawerOpen(false)}
-              >
-                <X className="h-5 w-5" />
-              </Button>
-              <Sidebar onNavigate={() => setDrawerOpen(false)} />
+                aria-hidden="true"
+              />
+              <div className="absolute inset-y-0 left-0 w-72" role="dialog" aria-label="Navigation">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Close navigation"
+                  className="absolute right-2 top-2 z-10"
+                  onClick={() => setDrawerOpen(false)}
+                >
+                  <X className="h-5 w-5" />
+                </Button>
+                <Sidebar onNavigate={() => setDrawerOpen(false)} />
+              </div>
             </div>
-          </div>
-        ) : null}
+          ) : null}
 
-        <div className="flex min-w-0 flex-1 flex-col">
-          <Topbar onOpenSidebar={() => setDrawerOpen(true)} />
-          <main className="flex-1 overflow-y-auto px-4 py-6 sm:px-6">
-            <DeactivatedCompanyNotice />
-            <TwoFactorCountdown />
-            <ErrorBoundary boundary="app-shell">
-              {/* Every page is fetched when its route is, so there is a moment before
+          <div className="flex min-w-0 flex-1 flex-col">
+            <Topbar onOpenSidebar={() => setDrawerOpen(true)} />
+            <main className="flex-1 overflow-y-auto px-4 py-6 sm:px-6">
+              <DeactivatedCompanyNotice />
+              <TwoFactorCountdown />
+              <ErrorBoundary boundary="app-shell">
+                {/* Every page is fetched when its route is, so there is a moment before
                 one arrives. Inside the error boundary, not outside: a chunk that
                 fails to load is an error to be shown, not a spinner for ever. */}
-              <Suspense fallback={<PageSpinner />}>
-                <Outlet />
-              </Suspense>
-            </ErrorBoundary>
-          </main>
+                <Suspense fallback={<PageSpinner />}>
+                  <Outlet />
+                </Suspense>
+              </ErrorBoundary>
+            </main>
+          </div>
         </div>
       </div>
     </Toaster>

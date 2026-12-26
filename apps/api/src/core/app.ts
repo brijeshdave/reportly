@@ -56,6 +56,7 @@ import { attachmentsRoutes } from "@/features/attachments/routes.js";
 import { channelsRoutes } from "@/features/channels/routes.js";
 import { avatarsRoutes } from "@/features/avatars/routes.js";
 import { logsRoutes } from "@/features/logs/routes.js";
+import { maintenanceRoutes } from "@/features/maintenance/routes.js";
 import { meRoutes } from "@/features/me/routes.js";
 import { notificationRoutes } from "@/features/notifications/routes.js";
 import { partCatalogueRoutes } from "@/features/parts/catalogue-routes.js";
@@ -169,6 +170,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await registerDocs(app);
   await registerAuth(app);
   await app.register(healthRoutes, { prefix: API_PREFIX });
+  await app.register(maintenanceRoutes, { prefix: API_PREFIX });
   await app.register(meRoutes, { prefix: API_PREFIX });
   await app.register(notificationRoutes, { prefix: API_PREFIX });
   await app.register(channelsRoutes, { prefix: API_PREFIX });
