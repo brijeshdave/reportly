@@ -92,6 +92,17 @@ An issued memo is never deleted. **Print** gives a one-page letter with the repl
 **Record** counts notes and memos over the days you choose, by person, by subject and by
 month, with how many were replied to and how many improved. It counts only what you may read.
 
+Under **Reports** there are two, to print or export to Excel. They hold what you may read, never
+a memo to yourself, and never what a memo or a note says:
+
+| Report          | Shows                                                                              |
+| --------------- | ---------------------------------------------------------------------------------- |
+| Memo register   | Each memo: number, day, person, level, subject, who issued it and what came of it  |
+| Memos by person | Notes, reminders and warnings per person, with replies and whether things improved |
+
+The register includes withdrawn memos, marked as such. The counts leave them out. **Memo issuer**
+and **Memo admin** can open both, and **Memo reports viewer** adds them to another role.
+
 ## Templates
 
 **Templates** holds seven ready-made ones: work not done properly, instructions not followed,

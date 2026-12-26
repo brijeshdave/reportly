@@ -84,6 +84,13 @@ test("a memo is drafted, issued and withdrawn", async ({ page }) => {
   const row = page.getByRole("row").filter({ hasText: name });
   await expect(row.getByText("Withdrawn")).toBeVisible();
   await page.screenshot({ path: "test-results/memos-list.png", fullPage: true });
+
+  await page.goto("/reports");
+  await page.getByRole("button", { name: "Memos", exact: true }).click();
+  await page.screenshot({ path: "test-results/memo-reports.png", fullPage: true });
+  await page.getByRole("link", { name: "Run Memo register" }).click();
+  await expect(page.getByText("Weekly backup checks").first()).toBeVisible();
+  await page.screenshot({ path: "test-results/memo-register.png", fullPage: true });
 });
 
 test("notes lead to memos for two people from a template, and onto the record", async ({

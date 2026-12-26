@@ -81,16 +81,23 @@ unticked is a decision that sticks.
 
 ## What Reportly notifies you about
 
-| Group    | You are told when                                                                                                                                                                     |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Journal  | an entry is assigned to you; somebody comments on yours; its status changes; it is appraised, rejected or reopened; somebody in your reporting line files work that needs your review |
-| Tasks    | a task is assigned to you; a task changes hands; a task you are on is regraded; a task you hold falls due within a day                                                                |
-| Shifts   | a colleague asks to swap with you; your swap is approved or refused; your department's roster is published                                                                            |
-| Routines | a routine of yours is due tomorrow; one has gone past its date unlogged; month-end routine points are awarded to you                                                                  |
-| Downtime | downtime is opened or closed on your department's equipment                                                                                                                           |
-| System   | a backup fails; background jobs are failing; somebody is invited; somebody is locked out of sign-in; a company is deactivated (administrators only)                                   |
+| Group      | You are told when                                                                                                                                                                                                                |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Journal    | an entry is assigned to you; somebody comments on yours; its status changes; it is appraised, rejected or reopened; somebody in your reporting line files work that needs your review                                            |
+| Tasks      | a task is assigned to you; a task changes hands; a task you are on is regraded; a task you hold falls due within a day                                                                                                           |
+| Shifts     | a colleague asks to swap with you; your swap is approved or refused; your department's roster is published                                                                                                                       |
+| Routines   | a routine of yours is due tomorrow; one has gone past its date unlogged; month-end routine points are awarded to you                                                                                                             |
+| Downtime   | downtime is opened or closed on your department's equipment                                                                                                                                                                      |
+| Cartridges | points for a service are taken back; a part passes its rated cycles                                                                                                                                                              |
+| Devices    | printer counters or storage figures are still to be recorded today; your site's counters were not read, or your department's still are not; a volume is filling up; a Snipe-IT sync fails, or sends names Reportly does not have |
+| Internet   | a link goes down or comes back; one is still down with no service request; a plan is about to expire; a monitoring tool goes quiet                                                                                               |
+| Memos      | you are given a memo, have not read it, or your reply is due; a memo to you is withdrawn; somebody answers yours, or does not in time; the day comes to look at one again. None says what the memo is about                      |
+| System     | a backup fails; background jobs are failing; somebody is invited; somebody is locked out of sign-in; a company is deactivated (administrators only)                                                                              |
 
-You are never notified about something you did yourself.
+You are not notified about something you did yourself, except where you still have to act on it,
+such as a volume filling up or a sync that failed.
+
+What an optional feature would tell you about only arrives while your company has it on.
 
 ### Reminders are said once
 

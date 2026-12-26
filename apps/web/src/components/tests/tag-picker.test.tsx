@@ -94,7 +94,7 @@ describe("TagPicker", () => {
     expect(screen.queryByRole("button", { name: /Create/ })).not.toBeInTheDocument();
     expect(createTag).not.toHaveBeenCalled();
     // And it says where tags do come from, so the dead end has an exit.
-    expect(screen.getByText(/set up under JournalEntry setup/)).toBeInTheDocument();
+    expect(screen.getByText(/set up under Journal setup/)).toBeInTheDocument();
   });
 
   it("shows what is chosen as solid removable chips, not as ringed list entries", async () => {

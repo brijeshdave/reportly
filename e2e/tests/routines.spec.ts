@@ -45,6 +45,9 @@ test("creates a daily routine, assigns it, and logs today's occurrence", async (
 
   await page.getByRole("button", { name: "Create routine" }).click();
   await expect(page).toHaveURL(/\/routines\/manage/);
+  await page.goto("/routines/manage");
+  await expect(page.getByRole("row").filter({ hasText: title })).toBeVisible();
+  await page.screenshot({ path: "test-results/team-routines.png", fullPage: true });
 
   // --- the person holding it logs the work ---
   await page.goto("/routines");

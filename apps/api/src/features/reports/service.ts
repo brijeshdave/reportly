@@ -60,6 +60,8 @@ import {
   isPrintLogSource,
   isStorageLogSource,
   isIspSource,
+  isMemoSource,
+  reportFeature,
   meanPages,
   sourceSupportsPerson,
   pagesAcross,
@@ -72,12 +74,15 @@ import {
 import type { AssetReliability } from "@reportly/shared";
 
 import { withLocationsNullable } from "@/core/db/scoped.js";
+import { featureStates } from "@/core/settings/features.js";
 import { getEffectiveSetting } from "@/core/settings/service.js";
 import { timezoneFor } from "@/core/timezone.js";
 import { printLogReport } from "@/features/print-log/reports.js";
 import { requirePrintLog } from "@/features/print-log/service.js";
 import { ispReport } from "@/features/isp/reports.js";
 import { requireIsp } from "@/features/isp/service.js";
+import { memoReport } from "@/features/memos/reports.js";
+import { requireMemos } from "@/features/memos/service.js";
 import { storageLogReport } from "@/features/storage-log/reports.js";
 import { requireStorageLog } from "@/features/storage-log/service.js";
 import * as partsRepo from "@/features/reports/parts-repo.js";
@@ -241,7 +246,8 @@ export async function runReport(
                                         ? await runCartridges(ctx, definition, from, to)
                                         : isPrintLogSource(definition.source) ||
                                             isStorageLogSource(definition.source) ||
-                                            isIspSource(definition.source)
+                                            isIspSource(definition.source) ||
+                                            isMemoSource(definition.source)
                                           ? await runByDay(ctx, definition, from, to)
                                           : await runJournal(
                                               ctx,
@@ -1725,7 +1731,7 @@ async function runPartHandling(
   return oneGroup("Who handles the cartridges", rows, PART_HANDLING_COLUMNS);
 }
 
-/** Reports kept by day: the daily logs and the internet links, in the company's own days. */
+/** Reports by day: the daily logs, the internet links and memos, in the company's own days. */
 async function runByDay(
   ctx: AuthContext,
   definition: ReportDefinition,
@@ -1736,7 +1742,9 @@ async function runByDay(
     ? [requireIsp, ispReport]
     : isStorageLogSource(definition.source)
       ? [requireStorageLog, storageLogReport]
-      : [requirePrintLog, printLogReport];
+      : isMemoSource(definition.source)
+        ? [requireMemos, memoReport]
+        : [requirePrintLog, printLogReport];
   const companyId = await requireFeature(ctx);
   const timeZone = await timezoneFor(companyId);
   const { label, rows, columns } = await report(
@@ -2087,15 +2095,23 @@ function assertMayManage(view: repo.ReportViewRow, ctx: AuthContext): void {
 }
 
 export async function listViews(ctx: AuthContext): Promise<ReportView[]> {
-  const [rows, callerGroupIds] = await Promise.all([
+  const [rows, callerGroupIds, features] = await Promise.all([
     repo.listViewRows(ctx.companyId),
     repo.groupIdsForUser(ctx.userId),
+    featureStates(ctx.companyId),
   ]);
+  const isOn = (view: repo.ReportViewRow) => {
+    const feature = reportFeature(sourceOfView(view) as ReportSource);
+    return feature === null || features[feature];
+  };
   // Sharing decides which views exist for you; the per-report permission decides
   // which you may actually run. Listing one you cannot open is an invitation to a
-  // 403 — so a view whose report is closed to you is not listed at all.
+  // 403 — so a view whose report is closed to you is not listed at all. Nor is one whose
+  // feature this company has switched off.
   return rows
-    .filter((r) => maySeeView(r, ctx, callerGroupIds) && mayReadSource(ctx, sourceOfView(r)))
+    .filter(
+      (r) => maySeeView(r, ctx, callerGroupIds) && mayReadSource(ctx, sourceOfView(r)) && isOn(r),
+    )
     .map(serializeView);
 }
 

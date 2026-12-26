@@ -562,3 +562,62 @@ describe("after it is issued", () => {
     expect(res.json().error.fields.replyBy).toContain("has passed");
   });
 });
+
+describe("the reports", () => {
+  const run = (cookie: string, source: string) =>
+    as(cookie, "POST", "/reports/run", {
+      definition: {
+        source,
+        range: "custom",
+        from: `${addDays(today, -5)}T00:00:00.000Z`,
+        to: `${addDays(today, 2)}T00:00:00.000Z`,
+        grouping: "none",
+        filters: {},
+      },
+    });
+  const rows = async (cookie: string, source: string) => {
+    const res = await run(cookie, source);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.body).not.toContain(SECRET);
+    return res
+      .json()
+      .groups.flatMap((g: { rows: { cells: object }[] }) => g.rows.map((r) => r.cells));
+  };
+
+  it("hold what the reader may read, and never a memo to the reader", async () => {
+    const first = await issued();
+    await issued({ level: "reminder" });
+    await as(manager.cookie, "POST", `/memos/${first}/withdraw`, { reason: "Wrong person" });
+
+    // Withdrawn stays on the register, and counts for nothing.
+    expect(await rows(manager.cookie, "memo_register")).toMatchObject([
+      { memoNo: "1", person: "Worker", level: "Warning", status: "Withdrawn", issuedBy: "Manager" },
+      { memoNo: "2", person: "Worker", level: "Reminder", status: "Not read yet", outcome: "—" },
+    ]);
+    expect(await rows(manager.cookie, "memo_people")).toMatchObject([
+      { person: "Worker", reminders: "1", warnings: "0" },
+    ]);
+    // A peer holds the same role and is told nothing.
+    expect(await rows(peer.cookie, "memo_register")).toEqual([]);
+
+    // Even with every right there is, the person finds nothing about themselves.
+    expect((await run(worker.cookie, "memo_register")).statusCode).toBe(403);
+    const [all] = await db.select().from(roles).where(eq(roles.name, "Memo admin"));
+    const [group] = await db.insert(groups).values({ name: "Everything" }).returning();
+    await db.insert(groupRoles).values({ groupId: group!.id, roleId: all!.id });
+    await db.insert(groupUsers).values({ groupId: group!.id, userId: worker.id });
+    expect(await rows(worker.cookie, "memo_register")).toEqual([]);
+    expect(await rows(worker.cookie, "memo_people")).toEqual([]);
+  });
+
+  it("are listed only while the feature is on", async () => {
+    const listed = async () =>
+      (await as(manager.cookie, "GET", "/report-views"))
+        .json()
+        .map((v: { name: string }) => v.name);
+    expect(await listed()).toEqual(expect.arrayContaining(["Memo register", "Memos by person"]));
+    await as(admin, "PUT", `/companies/${COMPANY}/features/memos`, { enabled: false });
+    expect(await listed()).not.toContain("Memo register");
+    expect((await run(manager.cookie, "memo_register")).statusCode).toBe(404);
+  });
+});

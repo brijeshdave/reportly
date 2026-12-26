@@ -23,6 +23,16 @@ at the bottom of the sidebar.
 | See where you are signed in    | Your account → Security → Sessions |
 | Pick a theme and page size     | Your account → Preferences         |
 
+### Finding your way
+
+The side menu is in groups. The one holding the page you are on is always open; press another
+group's name to open it. Groups close by themselves when you go to another page. To keep them
+open, change **Other groups** under **Your account → Preferences → Side menu**.
+
+Press **Ctrl+K**, or the **Find a page** box in the top bar, and type part of a name to go
+straight to a page, a tab, a form for something new, or a single setting. It offers only what
+you may open. A superadmin can switch it off for a company.
+
 ### Choosing from a long list
 
 Anywhere the app asks you to pick a **person, department, site, asset, device or
@@ -321,8 +331,9 @@ work.
 
 ### Run the reports
 
-**Reports** holds saved views over the journal — issues this month, reliability by
-device, downtime, shift coverage, routine compliance. Pick a range and a grouping,
+**Reports** has a ready-made report for everything Reportly records: the journal, downtime,
+reliability, shifts, routines, workload and end users, and cartridges, printing, storage,
+internet links and memos where your company has those on. The tabs narrow it to one area. Pick a range and a grouping,
 then print or export to a spreadsheet. Filters include a person, so "what did this
 team member do, and when" is one report rather than a search.
 
@@ -859,7 +870,7 @@ points were earned on, when a month closes. Anything you see in a browser alread
 follows your own clock.
 
 **The most points an entry can be worth is set per severity**, under **System →
-JournalEntry setup → Severities** — not under Settings. A tier may share its ceiling
+Journal setup → Severities** — not under Settings. A tier may share its ceiling
 among several people; it can never exceed it.
 
 **An entry filed against a task is worth what the task is worth**, not what its

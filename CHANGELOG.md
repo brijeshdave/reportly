@@ -61,6 +61,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   **People** shows who may need a word, and **Record** counts it by person, subject and month.
 - **Memos have a reply day and a day to look again**, with a reminder for each, and close with
   whether things improved.
+- **Memo reports**: a register of memos and a summary by person, to print or export to Excel.
+  They show only memos the reader may already open.
+- **Every report is on the Reports page.** The print log, storage log and internet link reports,
+  and six older ones, had no ready-made entry, so only somebody who may build reports could
+  reach them. Reports of a feature that is off are no longer listed.
 - **Side menu.** Print log and Storage log are under **Daily logs**, and internet links have
   their own **Internet** group, where outages and uptime graphs are pages instead of tabs.
 - **Find a page.** Press Ctrl+K, or use the box in the top bar, to go straight to any page, tab

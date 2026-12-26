@@ -5,7 +5,7 @@
 // to have them rather than free text is that everybody labelling the same problem
 // picks the same word. Letting anyone add one mid-form produces "leak", "Leak",
 // "leaking" and "water leak" within a week, and then nothing groups. New tags are
-// deliberately an administrative act, under JournalEntry setup → Tags.
+// deliberately an administrative act, under Journal setup → Tags.
 //
 // The list **opens on the whole vocabulary** rather than waiting for a search.
 // It used to show nothing until you typed, on the reasoning that a department
@@ -170,7 +170,7 @@ export function TagPicker({ departmentId, value, onChange, disabled }: TagPicker
                     <p className="px-2 py-3 text-center text-xs text-muted-foreground">
                       {normalise(search) === ""
                         ? "Every tag in this department is already on this entry."
-                        : `No tag matches “${search.trim()}”. Tags are set up under JournalEntry setup → Tags.`}
+                        : `No tag matches “${search.trim()}”. Tags are set up under Journal setup → Tags.`}
                     </p>
                   ) : (
                     <div className="flex flex-wrap gap-1.5">

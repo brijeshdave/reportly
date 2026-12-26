@@ -122,7 +122,7 @@ describe("visibleNavGroups", () => {
       "End users",
       "Groups",
       "Roles",
-      "JournalEntry setup",
+      "Journal setup",
       "Tags",
       "Settings",
       "Features",

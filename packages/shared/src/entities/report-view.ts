@@ -18,6 +18,7 @@ import type { Permission } from "@/auth/permissions.js";
 
 import { nameSchema, timestampsSchema, uuidSchema } from "@/entities/common.js";
 import { reportKindSchema } from "@/entities/report.js";
+import type { FeatureId } from "@/settings/features.js";
 
 // --- the pieces a definition is built from ---
 
@@ -231,6 +232,9 @@ export const REPORT_SOURCES = [
   "isp_providers",
   "isp_sla",
   "isp_sites",
+  // Memos the reader may read anyway: each one, then counted by person.
+  "memo_register",
+  "memo_people",
 ] as const;
 export type ReportSource = (typeof REPORT_SOURCES)[number];
 
@@ -291,6 +295,8 @@ export const REPORT_VIEW_PERMISSION: Record<ReportSource, Permission> = {
   isp_providers: "reports:view:isp_providers",
   isp_sla: "reports:view:isp_sla",
   isp_sites: "reports:view:isp_sites",
+  memo_register: "reports:view:memo_register",
+  memo_people: "reports:view:memo_people",
 };
 
 /**
@@ -375,6 +381,8 @@ export const REPORT_SCOPE: Record<ReportSource, ReportScopeShape> = {
   isp_providers: "place",
   isp_sla: "place",
   isp_sites: "place",
+  memo_register: "people",
+  memo_people: "people",
 };
 
 /** Every per-report key, for seeding a role that may read all of them. */
@@ -433,6 +441,8 @@ export const REPORT_SOURCE_LABELS: Record<ReportSource, string> = {
   isp_providers: "Internet links — provider comparison",
   isp_sla: "Internet links — SLA by month",
   isp_sites: "Internet links — site availability",
+  memo_register: "Memos — the register",
+  memo_people: "Memos — summary by person",
 };
 
 /** The sources that read the cartridges module, hidden where it is switched off. */
@@ -460,8 +470,22 @@ export function isStorageLogSource(source: ReportSource): boolean {
 export function isIspSource(source: ReportSource): boolean {
   return source.startsWith("isp_");
 }
+/** The memo reports, offered only where the company writes memos. */
+export function isMemoSource(source: ReportSource): boolean {
+  return source.startsWith("memo_");
+}
 export function isPartSource(source: ReportSource): boolean {
   return (PART_SOURCES as readonly string[]).includes(source);
+}
+
+/** The optional feature a report belongs to. Off, the report is not offered. */
+export function reportFeature(source: ReportSource): FeatureId | null {
+  if (isPartSource(source)) return "parts";
+  if (isPrintLogSource(source)) return "printLog";
+  if (isStorageLogSource(source)) return "storageLog";
+  if (isIspSource(source)) return "ispMonitoring";
+  if (isMemoSource(source)) return "memos";
+  return null;
 }
 
 /**
@@ -637,6 +661,7 @@ export const REPORT_DOMAINS = [
   "Print log",
   "Storage log",
   "Internet links",
+  "Memos",
   "Workload",
 ] as const;
 export type ReportDomain = (typeof REPORT_DOMAINS)[number];
@@ -650,6 +675,7 @@ export function reportDomain(source: ReportSource): ReportDomain {
   if (isPrintLogSource(source)) return "Print log";
   if (isStorageLogSource(source)) return "Storage log";
   if (isIspSource(source)) return "Internet links";
+  if (isMemoSource(source)) return "Memos";
   switch (source) {
     case "downtime":
       return "Downtime";
@@ -983,6 +1009,21 @@ export const ALL_REPORT_COLUMN_LABELS: Record<string, string> = {
   slaTarget: "Promised",
   slaMet: "SLA",
   noLink: "No link at all",
+  // Memos.
+  memoNo: "Memo no.",
+  issuedOn: "Issued on",
+  about: "About",
+  subject: "Subject",
+  issuedBy: "Issued by",
+  repliedOn: "Replied on",
+  outcome: "Outcome",
+  notes: "Notes",
+  reminders: "Reminders",
+  warnings: "Warnings",
+  finals: "Final warnings",
+  replied: "Replied",
+  improved: "Improved",
+  notImproved: "Not improved",
 };
 
 /**
@@ -1043,6 +1084,8 @@ export const MAX_CUSTOM_RANGE_DAYS: Record<ReportSource, number> = {
   isp_providers: 366,
   isp_sla: 366,
   isp_sites: 366,
+  memo_register: 366,
+  memo_people: 366,
   // A cartridge's life is measured in months, and the health reports are only
   // meaningful over enough tours to see a pattern.
   part_register: 366,
@@ -1433,6 +1476,29 @@ export const ISP_SITES_COLUMNS = [
   "longestOutage",
 ] as const;
 
+export const MEMO_REGISTER_COLUMNS = [
+  "memoNo",
+  "issuedOn",
+  "person",
+  "level",
+  "about",
+  "subject",
+  "issuedBy",
+  "status",
+  "repliedOn",
+  "outcome",
+] as const;
+export const MEMO_PEOPLE_COLUMNS = [
+  "person",
+  "notes",
+  "reminders",
+  "warnings",
+  "finals",
+  "replied",
+  "improved",
+  "notImproved",
+] as const;
+
 export function columnsForSource(source: ReportSource): readonly string[] {
   if (source === "printer_pages") return PRINTER_PAGES_COLUMNS;
   if (source === "part_pages") return PART_PAGES_COLUMNS;
@@ -1476,6 +1542,8 @@ export function columnsForSource(source: ReportSource): readonly string[] {
   if (source === "isp_providers") return ISP_PROVIDERS_COLUMNS;
   if (source === "isp_sla") return ISP_SLA_COLUMNS;
   if (source === "isp_sites") return ISP_SITES_COLUMNS;
+  if (source === "memo_register") return MEMO_REGISTER_COLUMNS;
+  if (source === "memo_people") return MEMO_PEOPLE_COLUMNS;
   return REPORT_COLUMNS;
 }
 

@@ -63,7 +63,7 @@ export interface NavItem {
   permission?: Permission;
   /**
    * Show the item when the caller holds **any** of these. For a page whose tabs
-   * carry separate permissions — JournalEntry setup, where severities, categories, tags
+   * carry separate permissions — Journal setup, where severities, categories, tags
    * and device types are each grantable on their own — hiding it unless somebody
    * holds all of them would put a page they can legitimately use out of reach.
    */
@@ -351,7 +351,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "System",
     items: [
       {
-        label: "JournalEntry setup",
+        label: "Journal setup",
         to: "/journal-config",
         icon: SlidersHorizontal,
         // Any one of the four catalogues is reason enough to open the page; the

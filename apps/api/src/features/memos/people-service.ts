@@ -187,6 +187,19 @@ export async function record(
 
 /* ---------------------------------- summary --------------------------------- */
 
+/** Every memo of a span the caller may read, withdrawn ones too, oldest first. */
+export async function register(ctx: AuthContext, companyId: string, from: string, to: string) {
+  const timeZone = await timezoneFor(companyId);
+  return repo.issuedBetween(
+    companyId,
+    ctx.userId,
+    await writersFor(ctx),
+    startOfDayIn(from, timeZone),
+    startOfDayIn(addDays(to, 1), timeZone),
+    true,
+  );
+}
+
 const LEVEL_KEYS = { reminder: "reminders", warning: "warnings", final: "finals" } as const;
 const none = () => ({ notes: 0, reminders: 0, warnings: 0, finals: 0 });
 

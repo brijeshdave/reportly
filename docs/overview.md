@@ -13,12 +13,17 @@ technical work across multiple companies and locations.
 | **Tasks**                  | Work intended, as opposed to work recorded. Completing one leads into a journal entry.                                                                     |
 | **Shifts**                 | A calendar per department and site, a central rota for travelling staff, and colleague swaps that route to the right approver.                             |
 | **Routines**               | Recurring duties — the weekly check, the monthly clean — with compliance tracking and month-end awards.                                                    |
-| **Reports**                | Saved views over the journal, printable and exportable.                                                                                                    |
+| **Reports**                | Ready-made and saved reports for every area, printable and exportable.                                                                                     |
 | **Analytics and insights** | MTBF, MTTR and availability rolled up through the asset tree; charts for the shape of the work.                                                            |
 | **Assets and devices**     | The physical tree — site, line, station — plus the devices attached to it.                                                                                 |
 | **Cartridges**             | An optional module for refillable parts. Off by default.                                                                                                   |
+| **Snipe-IT sync**          | Fills the device register from Snipe-IT, with a preview and an undo. Optional. See [Snipe-IT sync](user/device-sync.md).                                   |
+| **Print log**              | Printers' page counters once a day, with the pages worked out. Optional. See [Print log](user/print-log.md).                                               |
+| **Storage log**            | How full each volume is, once a day, and when it will run out. Optional. See [Storage log](user/storage-log.md).                                           |
+| **Internet links**         | Every connection, its outages and service requests, reported by a monitoring tool. Optional. See [Internet links](user/isp-monitoring.md).                 |
+| **Memos**                  | Written reminders and warnings, with replies and a record. Optional. See [Memos](user/memos.md).                                                           |
 | **Notifications**          | Six channels, an administrator's matrix, and per-person preferences inside it.                                                                             |
-| **Operations**             | Backups, an append-only audit trail, structured logs in their own database, and queue administration.                                                      |
+| **Operations**             | Backups, maintenance mode, an append-only audit trail, structured logs in their own database, and queue administration.                                    |
 
 ## The access model
 

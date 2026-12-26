@@ -262,6 +262,7 @@ const REPORT_FAMILIES: { name: string; matches: (source: ReportSource) => boolea
   { name: "Print log reports viewer", matches: (s) => s.startsWith("print_log_") },
   { name: "Storage log reports viewer", matches: (s) => s.startsWith("storage_log_") },
   { name: "Internet link reports viewer", matches: (s) => s.startsWith("isp_") },
+  { name: "Memo reports viewer", matches: (s) => s.startsWith("memo_") },
   { name: "Leaderboard reports viewer", matches: (s) => s === "leaderboard" },
   { name: "Workload reports viewer", matches: (s) => s.startsWith("dept_") },
   // Who the work was about, rather than who did it. Its own family because it is
@@ -922,7 +923,12 @@ export const AREA_ROLES: { name: string; permissions: Permission[] }[] = [
   {
     // For a manager. Reaches their own reporting line and no further.
     name: "Memo issuer",
-    permissions: [PERMISSIONS.MEMOS_ISSUE],
+    permissions: [
+      PERMISSIONS.MEMOS_ISSUE,
+      // What they hold is already open to the same person on the Memos page.
+      PERMISSIONS.REPORTS_VIEW_MEMO_REGISTER,
+      PERMISSIONS.REPORTS_VIEW_MEMO_PEOPLE,
+    ],
   },
   {
     // For HR: anybody in the company, and every memo.
@@ -933,6 +939,8 @@ export const AREA_ROLES: { name: string; permissions: Permission[] }[] = [
       PERMISSIONS.MEMOS_READ_ALL,
       PERMISSIONS.MEMOS_MANAGE,
       PERMISSIONS.MEMOS_TEMPLATES,
+      PERMISSIONS.REPORTS_VIEW_MEMO_REGISTER,
+      PERMISSIONS.REPORTS_VIEW_MEMO_PEOPLE,
     ],
   },
   {
@@ -1053,7 +1061,11 @@ for (const role of AREA_ROLES) {
 
 AREA_ROLES.push(...SUPERADMIN_TIERS);
 
-const SYSTEM_REPORT_VIEWS: { name: string; description: string; definition: ReportDefinition }[] = [
+export const SYSTEM_REPORT_VIEWS: {
+  name: string;
+  description: string;
+  definition: ReportDefinition;
+}[] = [
   {
     name: "Daily journal",
     description: "Everything filed today, in one flat list — the day's record at a glance.",
@@ -1361,11 +1373,8 @@ const SYSTEM_REPORT_VIEWS: { name: string; description: string; definition: Repo
     definition: def({ source: "routine_compliance", range: "this_month", grouping: "none" }),
   },
 
-  // Cartridges. Shipped like the rest, and harmless where the module is off: the
-  // library groups reports into domain tabs by what EXISTS, so without these
-  // there is no Cartridges tab for anybody — including the companies that do use
-  // it. Running one at a company with the module off is refused, which is the
-  // same answer its own screens give.
+  // The optional features. Listed only where the company has the feature on. Every source
+  // needs an entry here: without one, only somebody who may build reports can reach it.
   {
     name: "Cartridge register",
     description: "Every cartridge, where it is now, and how many times it has been round.",
@@ -1405,6 +1414,156 @@ const SYSTEM_REPORT_VIEWS: { name: string; description: string; definition: Repo
     description:
       "Which printers eat cartridges. Several different ones failing in one machine is a printer fault, not a cartridge fault.",
     definition: def({ source: "printer_health", range: "this_fy", grouping: "none" }),
+  },
+  {
+    name: "Workload by severity",
+    description:
+      "Per person this month: how serious the issues they worked on were, one column per severity.",
+    definition: def({ source: "dept_workload_severity", range: "this_month", grouping: "none" }),
+  },
+  {
+    name: "Workload by category",
+    description: "Per person this month: what kind of work they did, one column per category.",
+    definition: def({ source: "dept_workload_category", range: "this_month", grouping: "none" }),
+  },
+  {
+    name: "Gone quiet",
+    description: "Who has logged nothing, and since when.",
+    definition: def({ source: "dept_silence", range: "this_month", grouping: "none" }),
+  },
+  {
+    name: "Cartridge handling",
+    description: "Who fits cartridges, who takes them out, and who services them afterwards.",
+    definition: def({ source: "part_handling", range: "this_fy", grouping: "none" }),
+  },
+  {
+    name: "Printer pages",
+    description: "What each printer has printed, from its counter.",
+    definition: def({ source: "printer_pages", range: "this_fy", grouping: "none" }),
+  },
+  {
+    name: "Cartridge pages",
+    description: "What each cartridge has printed, against what it is rated for.",
+    definition: def({ source: "part_pages", range: "this_fy", grouping: "none" }),
+  },
+  {
+    name: "Printer counters: every entry",
+    description:
+      "Every counter typed this month, wherever it was: who, when, the pages since the last one, and any correction.",
+    definition: def({ source: "print_log_entries", range: "this_month", grouping: "none" }),
+  },
+  {
+    name: "Printer counters: daily readings",
+    description: "One line per printer per day this month, with its pages.",
+    definition: def({ source: "print_log_daily", range: "this_month", grouping: "none" }),
+  },
+  {
+    name: "Printing by day",
+    description: "Printers read, printers missed and pages for each day this month.",
+    definition: def({ source: "print_log_days", range: "this_month", grouping: "none" }),
+  },
+  {
+    name: "Printing by week",
+    description: "Pages for each week, and the change from the one before.",
+    definition: def({ source: "print_log_weekly", range: "this_fy", grouping: "none" }),
+  },
+  {
+    name: "Printing by month",
+    description: "Pages for each month, and the change from the one before.",
+    definition: def({ source: "print_log_monthly", range: "this_fy", grouping: "none" }),
+  },
+  {
+    name: "Printing by printer",
+    description: "Pages by printer this month: total, daily average, share and missed days.",
+    definition: def({ source: "print_log_printers", range: "this_month", grouping: "none" }),
+  },
+  {
+    name: "Printing by site and department",
+    description: "Where the printing happened this month.",
+    definition: def({ source: "print_log_places", range: "this_month", grouping: "none" }),
+  },
+  {
+    name: "Printer counters by person",
+    description:
+      "How many each person typed this month, and how many were late, corrected or resets.",
+    definition: def({ source: "print_log_people", range: "this_month", grouping: "none" }),
+  },
+  {
+    name: "Missed printer counters",
+    description: "Every day this month a printer should have been read and was not.",
+    definition: def({ source: "print_log_missed", range: "this_month", grouping: "none" }),
+  },
+  {
+    name: "Storage: every reading",
+    description: "Each day's figure this month, and who recorded it.",
+    definition: def({ source: "storage_log_daily", range: "this_month", grouping: "none" }),
+  },
+  {
+    name: "Storage: how full",
+    description: "Used, free and level of each volume, fullest first.",
+    definition: def({ source: "storage_log_usage", range: "this_month", grouping: "none" }),
+  },
+  {
+    name: "Storage: growth",
+    description: "What each volume grew by this month, in all and per day.",
+    definition: def({ source: "storage_log_growth", range: "this_month", grouping: "none" }),
+  },
+  {
+    name: "Storage: days until full",
+    description: "The volumes that run out first, and the likely date.",
+    definition: def({ source: "storage_log_forecast", range: "this_month", grouping: "none" }),
+  },
+  {
+    name: "Missed storage readings",
+    description: "Every day this month a volume should have been recorded and was not.",
+    definition: def({ source: "storage_log_missed", range: "this_month", grouping: "none" }),
+  },
+  {
+    name: "Internet uptime by link",
+    description: "Uptime, time down and longest outage of each link this month, worst first.",
+    definition: def({ source: "isp_uptime", range: "this_month", grouping: "none" }),
+  },
+  {
+    name: "Internet links by day",
+    description: "Each link's uptime and outages, day by day this month.",
+    definition: def({ source: "isp_daily", range: "this_month", grouping: "none" }),
+  },
+  {
+    name: "Internet outages",
+    description: "Every outage this month, with its cause and service request.",
+    definition: def({ source: "isp_outages", range: "this_month", grouping: "none" }),
+  },
+  {
+    name: "Internet service requests",
+    description: "How long each took to raise this month, and to be fixed.",
+    definition: def({ source: "isp_sr", range: "this_month", grouping: "none" }),
+  },
+  {
+    name: "Internet providers compared",
+    description: "Uptime and average time to fix this month, by provider.",
+    definition: def({ source: "isp_providers", range: "this_month", grouping: "none" }),
+  },
+  {
+    name: "Internet SLA by month",
+    description: "Uptime against what was promised, met or missed.",
+    definition: def({ source: "isp_sla", range: "this_fy", grouping: "none" }),
+  },
+  {
+    name: "Internet by site",
+    description: "When a site had no working link at all this month, backups included.",
+    definition: def({ source: "isp_sites", range: "this_month", grouping: "none" }),
+  },
+  {
+    name: "Memo register",
+    description:
+      "Every memo issued this month that you may read: who, about what, by whom, and what came of it.",
+    definition: def({ source: "memo_register", range: "this_month", grouping: "none" }),
+  },
+  {
+    name: "Memos by person",
+    description:
+      "Notes, reminders and warnings per person this year, with replies and whether things improved.",
+    definition: def({ source: "memo_people", range: "this_fy", grouping: "none" }),
   },
 ];
 

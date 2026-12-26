@@ -108,16 +108,23 @@ export async function deleteNote(id: string, authorId: string): Promise<boolean>
   return rows.length > 0;
 }
 
-/** Issued memos of a span the reader may read, light enough to count thousands. */
+/** Issued memos of a span the reader may read, never one to the reader. Light enough to count thousands. */
 export function issuedBetween(
   companyId: string,
   readerId: string,
   issuers: string[] | null,
   from: Date,
   before?: Date,
+  /** A withdrawn memo counts for nothing, but stays on the register. */
+  withdrawnToo = false,
 ) {
   return db
     .select({
+      id: memos.id,
+      number: memos.number,
+      subject: memos.subject,
+      status: memos.status,
+      issuerName: memos.issuerName,
       recipientId: memos.recipientId,
       recipientName: memos.recipientName,
       type: memos.type,
@@ -130,7 +137,10 @@ export function issuedBetween(
     .where(
       and(
         eq(memos.companyId, companyId),
-        inArray(memos.status, ["issued", "acknowledged", "closed"]),
+        inArray(memos.status, [
+          ...["issued", "acknowledged", "closed"],
+          ...(withdrawnToo ? ["withdrawn"] : []),
+        ]),
         or(isNull(memos.recipientId), ne(memos.recipientId, readerId)),
         gte(memos.issuedAt, from),
         before ? lt(memos.issuedAt, before) : undefined,

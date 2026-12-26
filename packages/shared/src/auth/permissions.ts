@@ -262,6 +262,8 @@ export const PERMISSIONS = {
   REPORTS_VIEW_ISP_PROVIDERS: "reports:view:isp_providers",
   REPORTS_VIEW_ISP_SLA: "reports:view:isp_sla",
   REPORTS_VIEW_ISP_SITES: "reports:view:isp_sites",
+  REPORTS_VIEW_MEMO_REGISTER: "reports:view:memo_register",
+  REPORTS_VIEW_MEMO_PEOPLE: "reports:view:memo_people",
   REPORTS_MANAGE: "reports:manage",
 
   // The dedicated leaderboard page — the podium ranking of people by points earned.

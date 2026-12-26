@@ -15,10 +15,10 @@ import {
   REPORT_RANGES,
   REPORT_RANGE_LABELS,
   REPORT_SOURCES,
-  isPartSource,
   isPrintLogSource,
   isStorageLogSource,
   isIspSource,
+  reportFeature,
   sourceSupportsPerson,
   REPORT_SOURCE_LABELS,
   isShiftSource,
@@ -375,14 +375,9 @@ function ControlsPanel({
     queryKey: ["end-users", "pickable", []],
     queryFn: () => fetchPickableEndUsers([]),
   });
-  // Whether this company uses the cartridges module, from the session — the same
-  // fact the sidebar reads to decide whether the whole area exists.
-  const {
-    parts: partsEnabled,
-    printLog: printLogEnabled,
-    storageLog: storageLogEnabled,
-    ispMonitoring: ispEnabled,
-  } = useSuspenseQuery(sessionQuery).data.modules;
+  // Which optional features this company has on — the same fact the sidebar reads to
+  // decide whether an area exists.
+  const { modules } = useSuspenseQuery(sessionQuery).data;
 
   const isJournal = definition.source === "journal";
   // The two end-user reports read the journal, so every journal filter means
@@ -434,14 +429,10 @@ function ControlsPanel({
               company does not use the module, and every source is hidden from
               somebody who has not been granted it: offering a report whose every
               run answers 404 — or now 403 — is worse than not offering it. */}
-          {REPORT_SOURCES.filter(
-            (s) =>
-              (partsEnabled || !isPartSource(s)) &&
-              (printLogEnabled || !isPrintLogSource(s)) &&
-              (storageLogEnabled || !isStorageLogSource(s)) &&
-              (ispEnabled || !isIspSource(s)) &&
-              permissions.mayRead(s),
-          ).map((s) => (
+          {REPORT_SOURCES.filter((s) => {
+            const feature = reportFeature(s);
+            return (feature === null || modules[feature]) && permissions.mayRead(s);
+          }).map((s) => (
             <option key={s} value={s}>
               {REPORT_SOURCE_LABELS[s]}
             </option>
@@ -1126,6 +1117,9 @@ const COLUMN_WEIGHT: Record<string, number> = {
   person: 2.2,
   own: 0.9,
   team: 0.9,
+  subject: 2.4,
+  about: 1.6,
+  issuedBy: 1.6,
 };
 
 function columnWidthPct(col: string, cols: string[]): number {
