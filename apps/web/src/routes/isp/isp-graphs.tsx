@@ -15,7 +15,7 @@ const hours = (rows: ChartPoint[]) =>
   rows.map((r) => ({ label: r.label, value: Math.round((r.value / 60) * 10) / 10 }));
 const hourOf = (hour: string) => `${hour.padStart(2, "0")}:00`;
 
-export function IspTrends() {
+export function IspGraphs() {
   const span = useSpan();
   const { from, to, locationId } = span;
   const summary = useQuery({
@@ -35,7 +35,7 @@ export function IspTrends() {
   const daily = (data?.daily ?? []).map((p) => ({ ...p, value: Math.round(p.value * 100) / 100 }));
 
   return (
-    <div className="flex flex-col gap-4 pt-6">
+    <div className="flex flex-col gap-4">
       <SpanFilter span={span} busy={summary.isFetching} />
       {summary.error ? <ErrorAlert error={summary.error} /> : null}
       {data && data.uptime === null && data.outages === 0 ? (

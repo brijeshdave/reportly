@@ -4,7 +4,7 @@ Record how much of each volume on a NAS or server is used once a day. Reportly s
 fast it is filling, says when it will run out, and warns you before then.
 
 A superadmin switches it on for a company under **Settings → Features**. It then appears
-as **Assets → Storage log**.
+as **Daily logs → Storage log**.
 
 ## Adding volumes
 

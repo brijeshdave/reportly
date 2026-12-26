@@ -186,8 +186,6 @@ export const INSIDE: Inside[] = [
     permission: P.STORAGE_LOG_MANAGE,
   },
   { page: "/isp", tab: "links", label: "ISP links", words: "internet connection" },
-  { page: "/isp", tab: "outages", label: "Internet outages", words: "isp down sr" },
-  { page: "/isp", tab: "trends", label: "Internet graphs", words: "isp uptime trends charts" },
   {
     page: "/isp",
     tab: "setup",
@@ -262,6 +260,7 @@ export function finderPages(reader: FinderReader): FinderItem[] {
           label: page.label,
           where: group.label,
           icon: page.icon,
+          words: page.words,
           target: { to: page.to },
         },
         ...INSIDE.filter((entry) => entry.page === page.to)

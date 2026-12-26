@@ -61,6 +61,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   **People** shows who may need a word, and **Record** counts it by person, subject and month.
 - **Memos have a reply day and a day to look again**, with a reminder for each, and close with
   whether things improved.
+- **Side menu.** Print log and Storage log are under **Daily logs**, and internet links have
+  their own **Internet** group, where outages and uptime graphs are pages instead of tabs.
 - **Find a page.** Press Ctrl+K, or use the box in the top bar, to go straight to any page, tab
   or setting you may open. A superadmin can switch it off per company.
 - **Reports** opens on the area you last looked at, instead of All.

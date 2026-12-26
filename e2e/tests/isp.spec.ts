@@ -56,7 +56,10 @@ test("a link goes down and up by webhook, and its SR is recorded", async ({ page
   await expect(card.getByText("Down", { exact: true })).toBeVisible();
   await page.screenshot({ path: "test-results/isp-links.png", fullPage: true });
 
-  await page.getByRole("tab", { name: "Outages" }).click();
+  // The current group of the side menu is open, so its other pages are one click away.
+  const menu = page.getByRole("navigation", { name: "Main" });
+  await menu.getByRole("link", { name: "Outages" }).click();
+  await expect(page).toHaveURL(/\/isp\/outages$/);
   await page.getByRole("button", { name: new RegExp(`Open the outage of ${name}`) }).click();
   const drawer = page.getByRole("dialog", { name: `Outage of ${name}` });
   await drawer.getByLabel("Service request").selectOption("raised");
@@ -73,11 +76,15 @@ test("a link goes down and up by webhook, and its SR is recorded", async ({ page
   await expect(row.getByText("Still down")).toBeHidden();
   await page.screenshot({ path: "test-results/isp-outages.png", fullPage: true });
 
-  await page.getByRole("tab", { name: "Graphs" }).click();
+  await menu.getByRole("link", { name: "Uptime graphs" }).click();
   await expect(page.getByText("Why they went down")).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 1500 });
   await page.waitForTimeout(1500); // the lines draw themselves in
   await page.screenshot({ path: "test-results/isp-graphs.png", fullPage: true });
+  // A notification sent before outages had a page of their own still opens them.
+  await page.goto("/isp?tab=outages");
+  await expect(page.getByRole("heading", { name: "Internet outages" })).toBeVisible();
+  await menu.getByRole("link", { name: "Internet links" }).click();
   await page.getByRole("tab", { name: "Setup" }).click();
   await expect(page.getByLabel(/^Minutes down before/)).toHaveValue("30");
   await tool.dispose();

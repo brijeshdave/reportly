@@ -4,7 +4,7 @@ Keep every internet connection in one place, let your monitoring tool say when o
 down, and record what was done about it.
 
 A superadmin switches it on for a company under **Settings → Features**. It then appears
-as **Assets → Internet links**.
+as **Internet** in the side menu, with **Internet links**, **Outages** and **Uptime graphs**.
 
 ## Adding links
 
@@ -80,7 +80,7 @@ days is worked out again, and nobody is alerted.
 
 ## Dealing with an outage
 
-Each time a link goes down, an outage appears on the **Outages** tab. Open it to record:
+Each time a link goes down, an outage appears under **Internet → Outages**. Open it to record:
 
 - the **service request**: raised, with its number and time, or not needed
 - the cause, who you spoke to, what they said and what fixed it
@@ -91,7 +91,7 @@ Each time a link goes down, an outage appears on the **Outages** tab. Open it to
 People who hold `isp:log` are told when a link goes down and when it comes back. If it
 is still down after 30 minutes and nobody has said anything about an SR, they are asked
 once. People who hold `isp:manage` are told 30 days before a plan expires. Both waits
-are on the **Setup** tab.
+are on the **Setup** tab of **Internet links**.
 
 ## Uptime, graphs and reports
 

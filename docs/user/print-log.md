@@ -3,7 +3,7 @@
 Read each printer's page counter once a day, and Reportly works out the pages printed.
 
 A superadmin switches it on for a company under **Settings → Features**. It then appears
-as **Assets → Print log**.
+as **Daily logs → Print log**.
 
 ## Choosing the printers
 

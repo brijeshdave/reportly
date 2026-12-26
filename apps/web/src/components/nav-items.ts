@@ -9,6 +9,7 @@ import {
   ALL_REPORT_VIEW_PERMISSIONS,
 } from "@reportly/shared";
 import {
+  Activity,
   ArrowLeftRight,
   ChartColumn,
   Presentation,
@@ -46,6 +47,7 @@ import {
   ToggleRight,
   TrendingUp,
   Trophy,
+  Unplug,
   Users,
   UsersRound,
   type LucideIcon,
@@ -55,6 +57,8 @@ export interface NavItem {
   label: string;
   to: string;
   icon: LucideIcon;
+  /** Other words the page finder should know it by. */
+  words?: string;
   /** Omit to show the item to every signed-in user. */
   permission?: Permission;
   /**
@@ -152,6 +156,25 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    // Read off a machine once a day and typed in. Each is an optional feature, so the
+    // heading goes when both are off.
+    label: "Daily logs",
+    items: [
+      {
+        label: "Print log",
+        to: "/print-log",
+        icon: Printer,
+        permission: PERMISSIONS.PRINT_LOG_VIEW,
+      },
+      {
+        label: "Storage log",
+        to: "/storage-log",
+        icon: Database,
+        permission: PERMISSIONS.STORAGE_LOG_VIEW,
+      },
+    ],
+  },
+  {
     // An optional module. Both entries disappear entirely for a company that has
     // not switched it on — see `visibleNavGroups`, and the API's 404.
     label: "Cartridges",
@@ -165,6 +188,33 @@ export const NAV_GROUPS: NavGroup[] = [
         // them still has a reason to look at what a refill is worth. The buttons
         // inside are what `parts:configure` gates.
         permission: PERMISSIONS.PARTS_READ,
+      },
+    ],
+  },
+  {
+    // The connections themselves, what went wrong with them, and how they did over time.
+    label: "Internet",
+    items: [
+      {
+        label: "Internet links",
+        to: "/isp",
+        icon: Globe,
+        permission: PERMISSIONS.ISP_VIEW,
+        words: "isp connection",
+      },
+      {
+        label: "Outages",
+        to: "/isp/outages",
+        icon: Unplug,
+        permission: PERMISSIONS.ISP_VIEW,
+        words: "isp down sr service request",
+      },
+      {
+        label: "Uptime graphs",
+        to: "/isp/graphs",
+        icon: Activity,
+        permission: PERMISSIONS.ISP_VIEW,
+        words: "isp trends charts downtime",
       },
     ],
   },
@@ -243,24 +293,6 @@ export const NAV_GROUPS: NavGroup[] = [
         to: "/device-sync",
         icon: RefreshCw,
         permission: PERMISSIONS.DEVICE_SYNC_VIEW,
-      },
-      {
-        label: "Print log",
-        to: "/print-log",
-        icon: Printer,
-        permission: PERMISSIONS.PRINT_LOG_VIEW,
-      },
-      {
-        label: "Storage log",
-        to: "/storage-log",
-        icon: Database,
-        permission: PERMISSIONS.STORAGE_LOG_VIEW,
-      },
-      {
-        label: "Internet links",
-        to: "/isp",
-        icon: Globe,
-        permission: PERMISSIONS.ISP_VIEW,
       },
     ],
   },

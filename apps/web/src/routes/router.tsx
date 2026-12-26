@@ -126,6 +126,12 @@ const StorageLogPage = lazy(() =>
 const IspPage = lazy(() =>
   import("@/routes/isp/isp-page.js").then((m) => ({ default: m.IspPage })),
 );
+const IspOutagesPage = lazy(() =>
+  import("@/routes/isp/isp-page.js").then((m) => ({ default: m.IspOutagesPage })),
+);
+const IspGraphsPage = lazy(() =>
+  import("@/routes/isp/isp-page.js").then((m) => ({ default: m.IspGraphsPage })),
+);
 const IspLinkPage = lazy(() =>
   import("@/routes/isp/link-page.js").then((m) => ({ default: m.IspLinkPage })),
 );
@@ -1052,11 +1058,29 @@ const ispRoute = createRoute({
   getParentRoute: () => authedRoute,
   path: "/isp",
   validateSearch: tabSearch,
-  beforeLoad: requirePermission(PERMISSIONS.ISP_VIEW),
+  beforeLoad: async (options) => {
+    await requirePermission(PERMISSIONS.ISP_VIEW)(options);
+    // Both were tabs here once, and notifications already sent still say so.
+    const { tab } = options.search;
+    if (tab === "outages") throw redirect({ to: "/isp/outages", replace: true });
+    if (tab === "trends") throw redirect({ to: "/isp/graphs", replace: true });
+  },
   component: function IspRoute() {
     const { tab } = ispRoute.useSearch();
     return <IspPage tab={tab ?? "links"} />;
   },
+});
+const ispOutagesRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: "/isp/outages",
+  beforeLoad: requirePermission(PERMISSIONS.ISP_VIEW),
+  component: IspOutagesPage,
+});
+const ispGraphsRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: "/isp/graphs",
+  beforeLoad: requirePermission(PERMISSIONS.ISP_VIEW),
+  component: IspGraphsPage,
 });
 const ispLinkRoute = createRoute({
   getParentRoute: () => authedRoute,
@@ -1311,6 +1335,8 @@ const routeTree = rootRoute.addChildren([
     printLogRoute,
     storageLogRoute,
     ispRoute,
+    ispOutagesRoute,
+    ispGraphsRoute,
     ispLinkRoute,
     memosRoute,
     memoRoute,

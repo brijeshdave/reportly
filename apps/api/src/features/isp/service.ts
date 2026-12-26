@@ -410,7 +410,7 @@ async function take(
       actorUserId: signal.recordedBy,
       title: `${row.name} is down`,
       body: `The ${row.provider} link${where} stopped responding.${signal.message ? ` ${signal.message}` : ""}`,
-      link: "/isp?tab=outages",
+      link: "/isp/outages",
     });
   } else if (result.was?.state === "down") {
     const minutes = Math.max(1, (signal.at.getTime() - result.was.since.getTime()) / 60_000);
@@ -420,7 +420,7 @@ async function take(
       actorUserId: signal.recordedBy,
       title: `${row.name} is back`,
       body: `The ${row.provider} link${where} was down for ${formatDurationMinutes(minutes)}.`,
-      link: "/isp?tab=outages",
+      link: "/isp/outages",
     });
   }
 }
@@ -565,7 +565,7 @@ async function remindAboutSr(companyId: string, minutes: number, now: Date): Pro
       actorUserId: null,
       title: `${o.linkName} is still down and has no SR`,
       body: `Down for ${formatDurationMinutes((now.getTime() - o.startedAt.getTime()) / 60_000)}. Raise one with ${o.provider}, or mark it as not needed.`,
-      link: "/isp?tab=outages",
+      link: "/isp/outages",
     });
   }
 }

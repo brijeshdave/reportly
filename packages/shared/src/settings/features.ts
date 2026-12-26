@@ -94,7 +94,7 @@ export const FEATURE_SWITCHES: readonly FeatureSwitch[] = [
     label: "Internet links",
     description:
       "Keep every ISP link with its details, log it going up and down from a monitoring tool, and track what was done.",
-    nav: ["/isp"],
+    nav: ["/isp", "/isp/outages", "/isp/graphs"],
   },
   {
     id: "packExport",

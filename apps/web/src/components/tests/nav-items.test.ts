@@ -94,11 +94,16 @@ describe("visibleNavGroups", () => {
       "Management pack",
       "My routines",
       "Team routines",
+      "Print log",
+      "Storage log",
       // Present for a superadmin here because this call passes no disabled list.
       // In the app the shell passes one, and a company without the cartridges
       // module never sees these two however its permissions read.
       "Cartridges",
       "Cartridge setup",
+      "Internet links",
+      "Outages",
+      "Uptime graphs",
       "Reports",
       "Leaderboard",
       "End-user issues",
@@ -109,9 +114,6 @@ describe("visibleNavGroups", () => {
       "Assets",
       "Devices",
       "Snipe-IT sync",
-      "Print log",
-      "Storage log",
-      "Internet links",
       "Companies",
       "Departments",
       "Organisation",

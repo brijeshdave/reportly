@@ -36,7 +36,7 @@ function SrBadge({ outage }: { outage: IspOutage }) {
   return <Badge tone="warning">No SR</Badge>;
 }
 
-export function OutagesTab() {
+export function OutageList() {
   const span = useSpan();
   const { from, to, locationId } = span;
   const [onlyOpen, setOnlyOpen] = useState(false);
@@ -51,7 +51,7 @@ export function OutagesTab() {
   const open = outages.data?.find((o) => o.id === openId);
 
   return (
-    <div className="flex flex-col gap-4 pt-6">
+    <div className="flex flex-col gap-4">
       <SpanFilter span={span} busy={outages.isFetching} />
       <label className="flex items-center gap-1.5 self-start text-sm">
         <input type="checkbox" checked={onlyOpen} onChange={(e) => setOnlyOpen(e.target.checked)} />
