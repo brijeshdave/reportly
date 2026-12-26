@@ -12,7 +12,14 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { db } from "@/core/db/index.js";
 import { appPool, logPool } from "@/core/db/pool.js";
 import { seedDatabase } from "@/core/db/seed/index.js";
-import { assetTypes, journalStatuses, locations, severities } from "@/core/db/schema.js";
+import {
+  assetTypes,
+  companies,
+  departments,
+  journalStatuses,
+  locations,
+  severities,
+} from "@/core/db/schema.js";
 import { resetDb } from "../../../../../test/reset-db.js";
 
 afterAll(async () => {
@@ -114,6 +121,22 @@ describe("seeding a database that already has its vocabulary", () => {
         .where(eq(locations.companyId, any!.companyId))
     ).map((row) => row.name);
     expect(names).not.toContain("Headquarters");
+  });
+
+  it("does not bring back the demo departments, sites or company once they are gone", async () => {
+    // Reported from production: departments deleted there returned with every upgrade.
+    await db.delete(departments);
+    await db.delete(locations);
+    await seedDatabase();
+    expect(await db.select().from(departments)).toEqual([]);
+    expect(await db.select().from(locations)).toEqual([]);
+
+    await db.delete(companies);
+    await db.insert(companies).values({ name: "The real one" });
+    await seedDatabase();
+    const names = (await db.select({ name: companies.name }).from(companies)).map((c) => c.name);
+    expect(names).toEqual(["The real one"]);
+    expect(await db.select().from(departments)).toEqual([]);
   });
 
   it("still fills an empty database, which is what the vocabulary is for", async () => {

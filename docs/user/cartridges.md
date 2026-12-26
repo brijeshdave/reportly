@@ -258,7 +258,7 @@ simply its tours added up.
 and fill the number in. Leave it, or type a higher one if it has printed since. On any
 other day the box starts empty. A reading **below** the last one is refused:
 
-> PRI-KOS-PKG-L10 last read 114,381 pages, and a counter does not go down.
+> PRINTER-L10 last read 114,381 pages, and a counter does not go down.
 
 A counter only goes up. When one appears to have gone down, either the machine
 was replaced or its total was cleared — which is worth recording — or somebody

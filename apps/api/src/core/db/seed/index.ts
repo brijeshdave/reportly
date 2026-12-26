@@ -1732,51 +1732,30 @@ export async function seedDatabase(database: Database = db): Promise<void> {
         .onConflictDoNothing();
     }
 
-    // 5. Demo company with an auto "Remote" location + one site.
-    await tx
-      .insert(companies)
-      .values({ id: DEMO_COMPANY_ID, name: "Acme Corp" })
-      .onConflictDoNothing({ target: companies.id });
-
-    // Only into a company with no sites at all.
+    // 5. A demo company to start in, with two sites and a small department tree.
     //
-    // Seeded by name, this fought the administrator exactly as the statuses did:
-    // "Headquarters" renamed to "HO" no longer matched the conflict target, so every
-    // migrate put "Headquarters" back beside it. A company that has named its own
-    // sites has answered this question, and the seed has nothing to add.
-    const siteRows = await tx
-      .select({ n: sql<number>`count(*)::int` })
-      .from(locations)
-      .where(eq(locations.companyId, DEMO_COMPANY_ID));
-
-    if ((siteRows[0]?.n ?? 0) === 0) {
-      await tx
-        .insert(locations)
-        .values([
-          { companyId: DEMO_COMPANY_ID, name: "Remote", isRemote: true },
-          { companyId: DEMO_COMPANY_ID, name: "Headquarters", isRemote: false },
-        ])
-        .onConflictDoNothing({ target: [locations.companyId, locations.name] });
-    }
-
-    // A small demo department tree so the org view has something to show:
-    // Engineering › Backend, and a sibling Sales.
-    await tx
-      .insert(departments)
-      .values([
+    // **Only into a database with no company at all.** Each part used to be put back by
+    // its fixed id whenever it was missing, so every upgrade returned the departments,
+    // and the company itself, to an administrator who had deleted them.
+    const [anyCompany] = await tx.select({ id: companies.id }).from(companies).limit(1);
+    if (!anyCompany) {
+      await tx.insert(companies).values({ id: DEMO_COMPANY_ID, name: "Acme Corp" });
+      await tx.insert(locations).values([
+        { companyId: DEMO_COMPANY_ID, name: "Remote", isRemote: true },
+        { companyId: DEMO_COMPANY_ID, name: "Headquarters", isRemote: false },
+      ]);
+      // Engineering › Backend, and a sibling Sales.
+      await tx.insert(departments).values([
         { id: DEMO_DEPT_ENGINEERING, companyId: DEMO_COMPANY_ID, name: "Engineering" },
         { id: DEMO_DEPT_SALES, companyId: DEMO_COMPANY_ID, name: "Sales" },
-      ])
-      .onConflictDoNothing({ target: departments.id });
-    await tx
-      .insert(departments)
-      .values({
+      ]);
+      await tx.insert(departments).values({
         id: DEMO_DEPT_BACKEND,
         companyId: DEMO_COMPANY_ID,
         name: "Backend",
         parentId: DEMO_DEPT_ENGINEERING,
-      })
-      .onConflictDoNothing({ target: departments.id });
+      });
+    }
 
     // 6. SSO providers seeded disabled (system-scoped settings). Insert only the
     // ones not already present (NULL userId isn't covered by the unique index).

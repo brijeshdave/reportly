@@ -84,7 +84,8 @@ done
 # It is idempotent by design (see core/db/seed): fixed ids, insert-on-conflict, and
 # it does not touch passwords — `reset-superadmin` is its own command. It does
 # reconcile *system* role grants to the definitions in code, which is the point of
-# running it; roles an administrator cloned are left alone.
+# running it; roles an administrator cloned are left alone. Companies, sites, departments
+# and vocabularies are only ever written to an empty database.
 echo "==> Reconciling permissions and system roles"
 compose exec -T api node dist/cli/index.js seed || die "Seed failed. The app is up and serving; re-run with: docker compose -f $COMPOSE_FILE exec api node dist/cli/index.js seed"
 

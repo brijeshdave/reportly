@@ -288,8 +288,8 @@ status deleted because your organisation does not use it came back, one renamed
 with different capitalisation arrived a second time beside the original, and
 "Headquarters" reappeared next to the "HO" you had renamed it to. The starter
 vocabularies — severities, statuses, asset types — are now seeded **only into an
-empty table**, and the demo company's sites **only into a company with no sites at
-all**. They are a starting point for an empty install, not a set the seed
+empty table**, and the demo company with its sites and departments **only into a
+database with no company at all**. They are a starting point for an empty install, not a set the seed
 maintains. Regression tests pin each case.
 
 **New permissions arrive by migration, not by seed.** A permission that exists only

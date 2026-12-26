@@ -83,8 +83,8 @@ describe("planSync", () => {
   });
 
   it("pairs on serial and name together, but only when that is one machine each side", () => {
-    const old = device({ assetTag: "RZ-213", identifier: "CZC1", name: "KOS-PC" });
-    const same = asset(1, { name: "KOS-PC", asset_tag: "RZ000167", serial: "czc1" });
+    const old = device({ assetTag: "AT-213", identifier: "CZC1", name: "DESK-PC" });
+    const same = asset(1, { name: "DESK-PC", asset_tag: "AT000167", serial: "czc1" });
     const [paired] = planSync([same], [old], lookups, config).items;
     expect([paired?.action, paired?.deviceId]).toEqual(["update", "dev-1"]);
 
@@ -92,7 +92,7 @@ describe("planSync", () => {
     expect(twice.items[0]?.action).toBe("create");
     // Its own tag is in Snipe-IT too, so that asset is the one it belongs to.
     const claimed = planSync(
-      [same, asset(2, { name: "Other", asset_tag: "RZ-213" })],
+      [same, asset(2, { name: "Other", asset_tag: "AT-213" })],
       [old],
       lookups,
       config,
@@ -244,10 +244,10 @@ describe("planSync", () => {
 
   it("keeps to the companies and categories chosen", () => {
     const { counts } = planSync(
-      [asset(1, { name: "A", company: "Rayzon Solar" }), asset(2, { name: "B", company: "Other" })],
+      [asset(1, { name: "A", company: "Acme Solar" }), asset(2, { name: "B", company: "Other" })],
       [],
       lookups,
-      { ...config, companies: ["rayzon solar"] },
+      { ...config, companies: ["acme solar"] },
     );
     expect(counts.create).toBe(1);
   });

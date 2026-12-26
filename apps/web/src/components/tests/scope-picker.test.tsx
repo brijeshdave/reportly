@@ -177,8 +177,8 @@ describe("searching for a device", () => {
         {
           id: "d1",
           name: "PRI-KOS-IT",
-          identifier: "PCHA008488",
-          assetTag: "RZ001298",
+          identifier: "SER008488",
+          assetTag: "AT001298",
           typeName: "Printers",
           locationName: "Kosamba",
           departmentName: "IT",
@@ -191,7 +191,7 @@ describe("searching for a device", () => {
     await user.type(screen.getByLabelText(/Devices/), "printer kos");
 
     expect(
-      await screen.findByText("Printers · RZ001298 · PCHA008488 · Kosamba · IT"),
+      await screen.findByText("Printers · AT001298 · SER008488 · Kosamba · IT"),
     ).toBeInTheDocument();
     expect(screen.getByText(/Showing 1 of 14/)).toBeInTheDocument();
     expect(fetchDevices.mock.lastCall?.[0].filters).toContainEqual({

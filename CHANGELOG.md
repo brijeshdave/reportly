@@ -142,6 +142,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Upgrading brought back what had been deleted.** The seed an upgrade runs put the demo
+  company's departments back every time. It now writes them only to a database with no company.
+
 - **Escape closes a picker** even when the option just clicked has dropped out of its list.
 - **Settings in `.env` that the container never saw.** `compose.prod.yaml` listed the
   variables it passed, and sixteen of thirty-eight had fallen out of that list —
