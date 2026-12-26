@@ -2316,9 +2316,6 @@ export const ispLinks = pgTable(
     details: jsonb("details").$type<Record<string, string>>().notNull().default({}),
     /** Login and notes, encrypted. See core/secret-box.ts. */
     credentialsSealed: text("credentials_sealed"),
-    /** A SHA-256 of the webhook's secret. The secret itself is shown once and not kept. */
-    webhookHash: text("webhook_hash"),
-    webhookSetAt: timestamp("webhook_set_at", { withTimezone: true }),
     /** 'up' | 'down' | 'unknown', as of its newest event. */
     state: text("state").notNull().default("unknown"),
     stateSince: timestamp("state_since", { withTimezone: true }),
@@ -2326,6 +2323,30 @@ export const ispLinks = pgTable(
     ...timestamps,
   },
   (t) => [uniqueIndex("isp_links_name_unique").on(t.companyId, sql`lower(${t.name})`)],
+);
+
+/** One tool that may say a link is up or down. A link can have several. */
+export const ispWebhooks = pgTable(
+  "isp_webhooks",
+  {
+    id: idPk(),
+    linkId: uuid("link_id")
+      .notNull()
+      .references(() => ispLinks.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    /** A SHA-256 of the secret. The secret itself is shown once and not kept. */
+    hash: text("hash").notNull(),
+    setAt: timestamp("set_at", { withTimezone: true }).notNull().defaultNow(),
+    /** When it last called, whatever it said. */
+    lastHeardAt: timestamp("last_heard_at", { withTimezone: true }),
+    /** How often it should call. Null for a tool that only calls when something changes. */
+    expectMinutes: integer("expect_minutes"),
+    /** Silence is counted from here where it has not called since. */
+    expectSince: timestamp("expect_since", { withTimezone: true }).notNull().defaultNow(),
+    silentToldAt: timestamp("silent_told_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("isp_webhooks_name_unique").on(t.linkId, sql`lower(${t.name})`)],
 );
 
 /** Each change of a link's state. The same thing said again only adds to `repeats`. */
@@ -2344,6 +2365,8 @@ export const ispEvents = pgTable(
     /** 'webhook' | 'manual' | 'system'. */
     source: text("source").notNull(),
     message: text("message"),
+    /** Which webhook said it, as it was called then. */
+    webhookName: text("webhook_name"),
     repeats: integer("repeats").notNull().default(0),
     recordedBy: text("recorded_by").references(() => users.id, { onDelete: "set null" }),
     ...timestamps,

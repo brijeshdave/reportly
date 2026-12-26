@@ -10,6 +10,7 @@ import type {
   IspWebhook,
   RecordSignal,
   SaveIspLink,
+  SaveIspWebhook,
   UpdateOutage,
 } from "@reportly/shared";
 
@@ -29,8 +30,15 @@ export const updateLink = (id: string, input: SaveIspLink) =>
 export const fetchCredentials = (id: string) =>
   http.get<IspCredentials>(`/isp/links/${id}/credentials`);
 
-export const createWebhook = (id: string) => http.post<IspWebhook>(`/isp/links/${id}/webhook`);
-export const revokeWebhook = (id: string) => http.delete<null>(`/isp/links/${id}/webhook`);
+const hooks = (linkId: string) => `/isp/links/${linkId}/webhooks`;
+export const createWebhook = (linkId: string, input: SaveIspWebhook) =>
+  http.post<IspWebhook>(hooks(linkId), input);
+export const updateWebhook = (linkId: string, id: string, input: SaveIspWebhook) =>
+  http.put<IspLink>(`${hooks(linkId)}/${id}`, input);
+export const replaceSecret = (linkId: string, id: string) =>
+  http.post<IspWebhook>(`${hooks(linkId)}/${id}/secret`);
+export const revokeWebhook = (linkId: string, id: string) =>
+  http.delete<null>(`${hooks(linkId)}/${id}`);
 /** The whole address a monitoring tool calls. */
 export const webhookUrl = (path: string) => `${window.location.origin}${API_BASE}${path}`;
 

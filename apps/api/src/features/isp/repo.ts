@@ -25,6 +25,7 @@ import {
   ispEvents,
   ispLinks,
   ispOutages,
+  ispWebhooks,
   locations,
   users,
 } from "@/core/db/schema.js";
@@ -52,7 +53,6 @@ const linkColumns = {
   monitorId: ispLinks.monitorId,
   details: ispLinks.details,
   credentialsSealed: ispLinks.credentialsSealed,
-  webhookSetAt: ispLinks.webhookSetAt,
   state: ispLinks.state,
   stateSince: ispLinks.stateSince,
   lastSignalAt: ispLinks.lastSignalAt,
@@ -100,7 +100,6 @@ export async function linkForWebhook(id: string) {
       companyId: ispLinks.companyId,
       status: ispLinks.status,
       monitorId: ispLinks.monitorId,
-      webhookHash: ispLinks.webhookHash,
       companyStatus: companies.status,
     })
     .from(ispLinks)
@@ -173,11 +172,61 @@ export async function saveLinks(
   });
 }
 
-export async function setWebhook(id: string, hash: string | null): Promise<void> {
+/* --------------------------------- webhooks --------------------------------- */
+
+export type WebhookRow = typeof ispWebhooks.$inferSelect;
+
+export async function webhooksOf(linkIds: string[]): Promise<WebhookRow[]> {
+  if (linkIds.length === 0) return [];
+  return db
+    .select()
+    .from(ispWebhooks)
+    .where(inArray(ispWebhooks.linkId, linkIds))
+    .orderBy(asc(ispWebhooks.createdAt));
+}
+
+export async function insertWebhook(
+  values: Pick<WebhookRow, "linkId" | "name" | "hash" | "expectMinutes">,
+): Promise<string> {
+  const [row] = await db.insert(ispWebhooks).values(values).returning({ id: ispWebhooks.id });
+  return row!.id;
+}
+
+export async function updateWebhook(id: string, values: Partial<WebhookRow>): Promise<void> {
   await db
-    .update(ispLinks)
-    .set({ webhookHash: hash, webhookSetAt: hash ? new Date() : null })
-    .where(eq(ispLinks.id, id));
+    .update(ispWebhooks)
+    .set({ ...values, updatedAt: new Date() })
+    .where(eq(ispWebhooks.id, id));
+}
+
+export async function deleteWebhooks(linkId: string, id?: string): Promise<void> {
+  await db
+    .delete(ispWebhooks)
+    .where(and(eq(ispWebhooks.linkId, linkId), id ? eq(ispWebhooks.id, id) : undefined));
+}
+
+/** Webhooks that should have called by now, that nobody has been told about. */
+export async function silentWebhooks(companyId: string, now: Date) {
+  return db
+    .select({
+      id: ispWebhooks.id,
+      name: ispWebhooks.name,
+      linkId: ispLinks.id,
+      linkName: ispLinks.name,
+      lastHeardAt: ispWebhooks.lastHeardAt,
+      expectSince: ispWebhooks.expectSince,
+    })
+    .from(ispWebhooks)
+    .innerJoin(ispLinks, eq(ispLinks.id, ispWebhooks.linkId))
+    .where(
+      and(
+        eq(ispLinks.companyId, companyId),
+        eq(ispLinks.status, "active"),
+        isNull(ispWebhooks.silentToldAt),
+        sql`greatest(${ispWebhooks.lastHeardAt}, ${ispWebhooks.expectSince})
+          + make_interval(mins => ${ispWebhooks.expectMinutes}) < ${now.toISOString()}::timestamptz`,
+      ),
+    );
 }
 
 export async function sitesOf(ctx: AuthContext, companyId: string) {
@@ -193,6 +242,7 @@ export interface Signal {
   source: "webhook" | "manual" | "system";
   message: string | null;
   recordedBy: string | null;
+  webhookName?: string;
 }
 
 export interface Recorded {
@@ -351,6 +401,7 @@ export async function recentEvents(linkId: string, limit: number) {
       source: ispEvents.source,
       message: ispEvents.message,
       repeats: ispEvents.repeats,
+      webhookName: ispEvents.webhookName,
       recordedByName: users.name,
     })
     .from(ispEvents)

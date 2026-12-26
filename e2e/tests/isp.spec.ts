@@ -33,9 +33,11 @@ test("a link goes down and up by webhook, and its SR is recorded", async ({ page
   await page.getByRole("button", { name: "Add link" }).click();
   await expect(page).toHaveURL(/\/isp\/links\/[0-9a-f-]{36}/);
 
+  await page.getByRole("button", { name: "Add a webhook" }).click();
+  await page.getByLabel(/^Tool/).fill("Uptime Kuma");
   await page.getByRole("button", { name: "Create webhook" }).click();
   await expect(page.getByText("Copy the secret now.")).toBeVisible();
-  const url = await page.getByLabel("Address", { exact: true }).inputValue();
+  const url = await page.getByLabel(/^Address, the same/).inputValue();
   const secret = await page.getByLabel("Secret", { exact: true }).inputValue();
   await page.getByText("How to set it up").click();
   await page.screenshot({ path: "test-results/isp-link.png", fullPage: true });

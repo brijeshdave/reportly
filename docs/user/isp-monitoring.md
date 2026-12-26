@@ -28,8 +28,12 @@ Press **Import** and download the template, or upload a sheet with the same head
 
 ## Connecting a monitoring tool
 
-Open the link and press **Create webhook**. You get an address and a secret. The secret
-is shown once, so copy it then. **New secret** replaces it, and **Revoke** ends it.
+Open the link, press **Add a webhook** and name the tool. You get an address and a secret.
+The secret is shown once, so copy it then.
+
+A link can have up to ten webhooks. Give each tool its own: the address is the same and the
+secrets differ, so **New secret** or **Revoke** on one leaves the others working. The
+link's history says which tool reported each change.
 
 The tool must be able to reach Reportly's address.
 
@@ -47,7 +51,7 @@ address with the secret in an `X-Webhook-Secret` header:
 { "status": "down", "time": "2026-12-24T09:30:00Z", "message": "Ping failed" }
 ```
 
-`status` is `up` or `down`. `time` and `message` can be left out. The secret never goes
+`status` is `up`, `down`, or `alive`, which only says that the tool is running. `time` and `message` can be left out. The secret never goes
 in the address, because addresses are written to logs.
 
 Saying the same thing twice is harmless. A signal that arrives late is put where it
@@ -58,6 +62,21 @@ If you fill in the link's **Monitor ID**, a message about any other monitor is r
 which catches a notification attached to the wrong one.
 
 **Without a tool**, press **Record by hand** on the link.
+
+### When a tool goes quiet
+
+An outage is only seen if something reports it. For a tool that calls on a timer, fill in
+**Should call every (minutes)**. If nothing is heard for that long, the link shows **Not
+heard from** with the tool's name, and people who hold `isp:manage` are told once. The link
+itself is not counted as down.
+
+Leave it empty for a tool that only calls when something changes, as Uptime Kuma does. To
+cover that too, add a second webhook for a Power Automate or n8n flow that sends `alive`
+every few minutes. That shows the flow is running and can reach Reportly.
+
+**An outage nobody reported.** Press **Record by hand**, choose **An outage that is over**
+and give both times. It appears under **Outages** for its SR and cause, the uptime of those
+days is worked out again, and nobody is alerted.
 
 ## Dealing with an outage
 
@@ -99,7 +118,7 @@ Under **Reports** there are seven:
 | `isp:view`     | See the links, outages and graphs                         |
 | `isp:log`      | Record outages and SRs, and be told when a link goes down |
 | `isp:manage`   | Add, change and import links, and set the reminders       |
-| `isp:webhooks` | Create and revoke webhooks                                |
+| `isp:webhooks` | Add, change and revoke webhooks                           |
 | `isp:secrets`  | See logins and notes                                      |
 
 **Internet links viewer**, **editor** and **admin** are ready-made roles. **Internet link

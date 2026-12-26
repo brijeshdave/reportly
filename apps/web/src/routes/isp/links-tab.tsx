@@ -117,11 +117,20 @@ export function LinksTab() {
               <p className="text-xs text-muted-foreground">
                 {link.stateSince && link.state !== "unknown"
                   ? `Since ${formatDateTime(link.stateSince)}`
-                  : link.webhookSetAt
+                  : link.webhooks.length > 0
                     ? "Waiting for the first signal"
                     : "No webhook yet"}
                 {link.planExpiry ? ` · Plan until ${formatDate(link.planExpiry)}` : ""}
               </p>
+              {link.webhooks.some((h) => h.silent) ? (
+                <p className="text-xs text-warning">
+                  Not heard from:{" "}
+                  {link.webhooks
+                    .filter((h) => h.silent)
+                    .map((h) => h.name)
+                    .join(", ")}
+                </p>
+              ) : null}
               {canLog && link.status === "active" ? (
                 recording === link.id ? (
                   <RecordForm
@@ -162,6 +171,14 @@ export function LinksTab() {
   );
 }
 
+interface Recorded {
+  /** `missed` is an outage nobody recorded at the time, entered whole. */
+  what: "up" | "down" | "missed";
+  at: string;
+  until: string;
+  message: string;
+}
+
 function RecordForm({
   link,
   onDone,
@@ -171,27 +188,44 @@ function RecordForm({
   onDone: () => Promise<void>;
   onCancel: () => void;
 }) {
-  const form = useForm<{ state: "up" | "down"; at: string; message: string }, RecordSignal>({
+  const form = useForm<Recorded, RecordSignal>({
     schema: recordSignalSchema,
-    initial: { state: link.state === "down" ? "up" : "down", at: toLocalInput(), message: "" },
-    toPayload: (v) => ({ ...v, at: fromLocalInput(v.at) ?? "", message: v.message || null }),
+    initial: {
+      what: link.state === "down" ? "up" : "down",
+      at: toLocalInput(),
+      until: "",
+      message: "",
+    },
+    toPayload: (v) => ({
+      state: v.what === "up" ? "up" : "down",
+      at: fromLocalInput(v.at) ?? "",
+      until: v.what === "missed" ? (fromLocalInput(v.until) ?? "") : null,
+      message: v.message || null,
+    }),
     submit: (input) => recordSignal(link.id, input),
     onSuccess: onDone,
   });
+  const missed = form.values.what === "missed";
   return (
     <form {...form.formProps} className="space-y-3 border-t border-border pt-3">
       {form.formError ? <ErrorAlert error={form.formError} /> : null}
       <Field label="What happened" error={form.errorFor("state")}>
         {(props) => (
-          <Select {...props} {...form.register("state")}>
+          <Select {...props} {...form.register("what")}>
             <option value="down">It went down</option>
             <option value="up">It came back</option>
+            <option value="missed">An outage that is over</option>
           </Select>
         )}
       </Field>
-      <Field label="When" required error={form.errorFor("at")}>
+      <Field label={missed ? "Went down" : "When"} required error={form.errorFor("at")}>
         {(props) => <Input {...props} {...form.register("at")} type="datetime-local" />}
       </Field>
+      {missed ? (
+        <Field label="Came back" required error={form.errorFor("until")}>
+          {(props) => <Input {...props} {...form.register("until")} type="datetime-local" />}
+        </Field>
+      ) : null}
       <Field label="Note" error={form.errorFor("message")}>
         {(props) => <Input {...props} {...form.register("message")} />}
       </Field>

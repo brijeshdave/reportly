@@ -13,6 +13,7 @@ import {
   logDaySchema,
   recordSignalSchema,
   saveIspLinkSchema,
+  saveIspWebhookSchema,
   updateOutageSchema,
 } from "@reportly/shared";
 import type { FastifyInstance, FastifyRequest } from "fastify";
@@ -29,6 +30,7 @@ import { consumeRateLimit } from "@/lib/rate-limit.js";
 
 const tags = ["ISP monitoring"];
 const idParams = z.object({ id: z.guid() });
+const hookParams = z.object({ id: z.guid(), webhookId: z.guid() });
 const spanQuery = z.object({
   from: logDaySchema,
   to: logDaySchema,
@@ -63,10 +65,11 @@ export async function ispRoutes(fastify: FastifyInstance): Promise<void> {
         tags,
         summary: "Say a link is up or down (called by a monitoring tool)",
         description:
-          "No sign-in. Send the link's secret as `Authorization: Bearer …` or " +
+          "No sign-in. Send the webhook's secret as `Authorization: Bearer …` or " +
           "`X-Webhook-Secret`. The body is Uptime Kuma's own, or " +
           '`{ "status": "up" | "down", "time"?: ISO 8601, "message"?: string }`. ' +
-          "Saying the same thing again is safe.",
+          "Saying the same thing again is safe. A `status` of `alive` only says that the tool " +
+          "is running.",
         params: idParams,
         response: { 200: z.object({ recorded: z.boolean(), message: z.string() }) },
       },
@@ -213,21 +216,71 @@ export async function ispRoutes(fastify: FastifyInstance): Promise<void> {
   );
 
   app.post(
-    "/isp/links/:id/webhook",
+    "/isp/links/:id/webhooks",
     {
       preHandler: guard(PERMISSIONS.ISP_WEBHOOKS),
       schema: {
         tags,
-        summary: "Make a link's webhook secret, ending any earlier one. Shown once",
+        summary: "Let a tool report on a link. Its secret is shown once",
         params: idParams,
+        body: saveIspWebhookSchema,
         response: { 201: ispWebhookSchema },
       },
     },
     async (request, reply) => {
       const companyId = await isp.requireIsp(request.ctx!);
-      const made = await isp.createWebhook(request.ctx!, companyId, request.params.id);
+      const { id } = request.params;
+      const made = await isp.createWebhook(request.ctx!, companyId, id, request.body);
       await recordAudit(request, request.ctx!, {
         action: "isp.webhook.create",
+        details: { id, webhookId: made.id, ...request.body },
+      });
+      reply.header("cache-control", "no-store");
+      return reply.status(201).send(made);
+    },
+  );
+
+  app.put(
+    "/isp/links/:id/webhooks/:webhookId",
+    {
+      preHandler: guard(PERMISSIONS.ISP_WEBHOOKS),
+      schema: {
+        tags,
+        summary: "Rename a webhook, or change how often it should call",
+        params: hookParams,
+        body: saveIspWebhookSchema,
+        response: { 200: ispLinkSchema },
+      },
+    },
+    async (request) => {
+      const companyId = await isp.requireIsp(request.ctx!);
+      const { id, webhookId } = request.params;
+      const link = await isp.updateWebhook(request.ctx!, companyId, id, webhookId, request.body);
+      await recordAudit(request, request.ctx!, {
+        action: "isp.webhook.update",
+        details: { id, webhookId, ...request.body },
+      });
+      return link;
+    },
+  );
+
+  app.post(
+    "/isp/links/:id/webhooks/:webhookId/secret",
+    {
+      preHandler: guard(PERMISSIONS.ISP_WEBHOOKS),
+      schema: {
+        tags,
+        summary: "Make a new secret for one webhook, ending its old one. Shown once",
+        params: hookParams,
+        response: { 201: ispWebhookSchema },
+      },
+    },
+    async (request, reply) => {
+      const companyId = await isp.requireIsp(request.ctx!);
+      const { id, webhookId } = request.params;
+      const made = await isp.replaceSecret(request.ctx!, companyId, id, webhookId);
+      await recordAudit(request, request.ctx!, {
+        action: "isp.webhook.secret",
         details: request.params,
       });
       reply.header("cache-control", "no-store");
@@ -236,19 +289,20 @@ export async function ispRoutes(fastify: FastifyInstance): Promise<void> {
   );
 
   app.delete(
-    "/isp/links/:id/webhook",
+    "/isp/links/:id/webhooks/:webhookId",
     {
       preHandler: guard(PERMISSIONS.ISP_WEBHOOKS),
       schema: {
         tags,
-        summary: "Revoke a link's webhook",
-        params: idParams,
+        summary: "Revoke one webhook. The link's others go on working",
+        params: hookParams,
         response: { 204: z.null() },
       },
     },
     async (request, reply) => {
       const companyId = await isp.requireIsp(request.ctx!);
-      await isp.revokeWebhook(request.ctx!, companyId, request.params.id);
+      const { id, webhookId } = request.params;
+      await isp.revokeWebhook(request.ctx!, companyId, id, webhookId);
       await recordAudit(request, request.ctx!, {
         action: "isp.webhook.revoke",
         details: request.params,
@@ -278,7 +332,7 @@ export async function ispRoutes(fastify: FastifyInstance): Promise<void> {
       preHandler: guard(PERMISSIONS.ISP_LOG),
       schema: {
         tags,
-        summary: "Record by hand that a link went down or came back",
+        summary: "Record by hand that a link went down or came back, or a whole outage",
         params: idParams,
         body: recordSignalSchema,
         response: { 200: ispLinkSchema },

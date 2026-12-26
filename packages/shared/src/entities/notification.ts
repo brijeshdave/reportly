@@ -478,6 +478,18 @@ export const NOTIFICATION_TYPES: readonly NotificationTypeDef[] = [
     defaultChannels: INAPP_AND_EMAIL,
   },
 
+  {
+    type: "isp.silent",
+    lane: "action",
+    category: "internet",
+    label: "A monitoring tool went quiet",
+    description:
+      "A webhook that should call regularly has not, so an outage could be missed. Sent once.",
+    audience: "operators",
+    permission: "isp:manage",
+    defaultChannels: INAPP_AND_EMAIL,
+  },
+
   // --- memos: none of these says what the memo is about ---
   {
     type: "memo.issued",

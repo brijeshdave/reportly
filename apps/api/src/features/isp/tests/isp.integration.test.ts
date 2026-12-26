@@ -17,6 +17,7 @@ import {
   ispEvents,
   ispLinks,
   ispOutages,
+  ispWebhooks,
   roles,
   users,
 } from "@/core/db/schema.js";
@@ -35,7 +36,7 @@ let app: Awaited<ReturnType<typeof buildApp>>;
 let admin: string;
 let editor: string;
 let linkId: string;
-let hook: { path: string; secret: string };
+let hook: { id: string; path: string; secret: string };
 let today: string;
 let midnight: Date;
 
@@ -100,7 +101,7 @@ beforeEach(async () => {
   expect(made.statusCode, made.body).toBe(201);
   expect(made.body).not.toContain(LOGIN);
   linkId = made.json().id;
-  const webhook = await as(admin, "POST", `/isp/links/${linkId}/webhook`);
+  const webhook = await as(admin, "POST", `/isp/links/${linkId}/webhooks`, { name: "Uptime Kuma" });
   expect(webhook.statusCode, webhook.body).toBe(201);
   hook = webhook.json();
 
@@ -148,17 +149,64 @@ describe("the webhook", () => {
   });
 
   it("stores only a fingerprint, and stops the old secret when a new one is made", async () => {
-    const [row] = await db.select().from(ispLinks);
-    expect(JSON.stringify(row)).not.toContain(hook.secret);
-    expect(JSON.stringify(row)).not.toContain(LOGIN);
-    const next = (await as(admin, "POST", `/isp/links/${linkId}/webhook`)).json();
+    const stored = JSON.stringify([
+      await db.select().from(ispLinks),
+      await db.select().from(ispWebhooks),
+    ]);
+    expect(stored).not.toContain(hook.secret);
+    expect(stored).not.toContain(LOGIN);
+    const one = `/isp/links/${linkId}/webhooks/${hook.id}`;
+    const next = (await as(admin, "POST", `${one}/secret`)).json();
     expect((await call({ status: "up" })).statusCode).toBe(401);
     hook = next;
     expect(
       (await call({ status: "up" }, { authorization: "", "x-webhook-secret": next.secret })).json(),
     ).toMatchObject({ recorded: true });
-    await as(admin, "DELETE", `/isp/links/${linkId}/webhook`);
+    await as(admin, "DELETE", one);
     expect((await call({ status: "up" })).statusCode).toBe(401);
+  });
+
+  it("gives each tool its own secret, and revokes one without stopping the other", async () => {
+    const hooks = `/isp/links/${linkId}/webhooks`;
+    expect((await as(admin, "POST", hooks, { name: "uptime kuma" })).statusCode).toBe(400);
+    const second = (await as(admin, "POST", hooks, { name: "Power Automate" })).json();
+    await call({ status: "down" }, { authorization: `Bearer ${second.secret}` });
+    const [event] = (await as(admin, "GET", `/isp/links/${linkId}/events`)).json();
+    expect(event).toMatchObject({ state: "down", webhookName: "Power Automate" });
+    expect((await as(admin, "DELETE", `${hooks}/${hook.id}`)).statusCode).toBe(204);
+    expect((await call({ status: "up" })).statusCode).toBe(401);
+    expect(
+      (await call({ status: "up" }, { authorization: `Bearer ${second.secret}` })).statusCode,
+    ).toBe(200);
+  });
+
+  it("tells once when a tool that should call goes quiet, without calling the link down", async () => {
+    const save = (expectMinutes: number | null) =>
+      as(admin, "PUT", `/isp/links/${linkId}/webhooks/${hook.id}`, {
+        name: "Uptime Kuma",
+        expectMinutes,
+      });
+    await call({ status: "up" });
+    const later = new Date(Date.now() + HOUR);
+    await runIspChecks(later);
+    expect(await queued("isp.silent")).toHaveLength(0);
+
+    expect((await save(10)).statusCode).toBe(200);
+    await runIspChecks();
+    expect(await queued("isp.silent")).toHaveLength(0);
+    await runIspChecks(later);
+    await runIspChecks(later);
+    expect((await queued("isp.silent")).map((n) => n.title)).toEqual([
+      "Uptime Kuma has gone quiet about HO Fibre",
+    ]);
+    const [link] = (await as(admin, "GET", "/isp/links")).json();
+    expect(link.state).toBe("up");
+    expect(await db.select().from(ispOutages)).toHaveLength(0);
+
+    // Hearing from it again starts the count afresh, and "alive" changes nothing else.
+    expect((await call({ status: "alive" })).json()).toMatchObject({ recorded: false });
+    await runIspChecks(later);
+    expect(await queued("isp.silent")).toHaveLength(2);
   });
 
   it("answers Uptime Kuma's test button without recording anything", async () => {
@@ -348,6 +396,26 @@ describe("the register", () => {
     expect(audit).not.toContain("Ravi");
   });
 
+  it("takes a missed outage whole, and tells nobody the link is down", async () => {
+    const record = (body: object) => as(admin, "POST", `/isp/links/${linkId}/events`, body);
+    const start = new Date(Date.now() - 3 * HOUR);
+    const end = new Date(Date.now() - 2 * HOUR);
+    const wrong = await record({ state: "down", at: at(end), until: at(start) });
+    expect(wrong.statusCode).toBe(400);
+    const res = await record({
+      state: "down",
+      at: at(start),
+      until: at(end),
+      message: "Fibre cut",
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toMatchObject({ state: "up" });
+    const [outage] = await db.select().from(ispOutages);
+    expect(outage).toMatchObject({ startedAt: start, endedAt: end });
+    expect(await queued("isp.down")).toHaveLength(0);
+    expect(await queued("isp.restored")).toHaveLength(0);
+  });
+
   it("closes a discontinued link without calling it down", async () => {
     await call({ status: "down", time: at(new Date(Date.now() - HOUR)) });
     const res = await as(admin, "PUT", `/isp/links/${linkId}`, {
@@ -355,7 +423,7 @@ describe("the register", () => {
       provider: "Airtel",
       status: "discontinued",
     });
-    expect(res.json()).toMatchObject({ state: "unknown", webhookSetAt: null });
+    expect(res.json()).toMatchObject({ state: "unknown", webhooks: [] });
     expect((await call({ status: "up" })).statusCode).toBe(401);
     expect((await db.select().from(ispOutages))[0]!.endedAt).not.toBeNull();
   });

@@ -16,6 +16,8 @@ vi.mock("@/services/isp.js", () => ({
   createLink: vi.fn(),
   createWebhook: vi.fn(),
   revokeWebhook: vi.fn(),
+  updateWebhook: vi.fn(),
+  replaceSecret: vi.fn(),
   webhookUrl: (path: string) => path,
 }));
 vi.mock("@/services/locations.js", () => ({ fetchLocations: vi.fn().mockResolvedValue([]) }));
@@ -36,7 +38,7 @@ const link = {
   details: { lanIp: "10.0.0.2" },
   hasCredentials: true,
   state: "up",
-  webhookSetAt: null,
+  webhooks: [],
   lastSignalAt: null,
 } as unknown as IspLink;
 

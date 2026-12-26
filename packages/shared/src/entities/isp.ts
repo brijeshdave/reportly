@@ -122,6 +122,31 @@ export const saveIspLinkSchema = z.object({
 export type SaveIspLink = z.input<typeof saveIspLinkSchema>;
 export type IspLinkInput = z.output<typeof saveIspLinkSchema>;
 
+/** A tool that may report on a link. Its secret is never part of this. */
+export const ispWebhookInfoSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  setAt: z.string(),
+  lastHeardAt: z.string().nullable(),
+  expectMinutes: z.number().int().nullable(),
+  /** It should have called by now and has not. The link may still be fine. */
+  silent: z.boolean(),
+});
+export type IspWebhookInfo = z.infer<typeof ispWebhookInfoSchema>;
+export const MOST_WEBHOOKS = 10;
+
+export const saveIspWebhookSchema = z.object({
+  name: z.string().trim().min(1, "Name the tool.").max(60),
+  expectMinutes: z
+    .number({ message: "Type a number." })
+    .int("Whole minutes only.")
+    .min(5, "5 minutes or more.")
+    .max(10_080, "A week at most.")
+    .nullable()
+    .default(null),
+});
+export type SaveIspWebhook = z.input<typeof saveIspWebhookSchema>;
+
 export const ispLinkSchema = saveIspLinkSchema.omit({ credentials: true }).extend({
   id: z.string(),
   locationName: z.string().nullable(),
@@ -129,19 +154,34 @@ export const ispLinkSchema = saveIspLinkSchema.omit({ credentials: true }).exten
   state: z.enum(ISP_STATES),
   stateSince: z.string().nullable(),
   lastSignalAt: z.string().nullable(),
-  webhookSetAt: z.string().nullable(),
+  webhooks: z.array(ispWebhookInfoSchema),
 });
 export type IspLink = z.output<typeof ispLinkSchema>;
 
 /** Shown once. Only a fingerprint of the secret is stored. */
-export const ispWebhookSchema = z.object({ path: z.string(), secret: z.string() });
+export const ispWebhookSchema = z.object({
+  id: z.string(),
+  path: z.string(),
+  secret: z.string(),
+});
 export type IspWebhook = z.infer<typeof ispWebhookSchema>;
 
-export const recordSignalSchema = z.object({
-  state: z.enum(["up", "down"]),
-  at: z.iso.datetime({ offset: true, message: "Pick a time." }),
-  message: words(500),
-});
+export const recordSignalSchema = z
+  .object({
+    state: z.enum(["up", "down"]),
+    at: z.iso.datetime({ offset: true, message: "Pick a time." }),
+    /** For an outage nobody recorded: when it came back, so both are entered at once. */
+    until: z.iso.datetime({ offset: true, message: "Pick a time." }).nullable().default(null),
+    message: words(500),
+  })
+  .refine((v) => v.until === null || v.state === "down", {
+    message: "Only for a link that went down.",
+    path: ["until"],
+  })
+  .refine((v) => v.until === null || Date.parse(v.until) > Date.parse(v.at), {
+    message: "It came back after it went down.",
+    path: ["until"],
+  });
 export type RecordSignal = z.input<typeof recordSignalSchema>;
 
 export const ispEventSchema = z.object({
@@ -154,6 +194,7 @@ export const ispEventSchema = z.object({
   /** How many more times the same thing was said before it changed. */
   repeats: z.number().int(),
   recordedByName: z.string().nullable(),
+  webhookName: z.string().nullable(),
 });
 export type IspEvent = z.infer<typeof ispEventSchema>;
 
@@ -256,6 +297,8 @@ export type ParsedSignal =
   | { kind: "invalid"; reason: string };
 
 const UP = ["up", "online", "ok", "restored", "recovered", "resolved", "1", "true"];
+/** Says the tool is running and nothing about the link. */
+const ALIVE = ["alive", "heartbeat"];
 const DOWN = ["down", "offline", "failed", "failure", "critical", "0", "false"];
 
 const asText = (value: unknown): string | null =>
@@ -314,6 +357,9 @@ export function parseSignal(body: unknown): ParsedSignal {
   const word = asText(data.status ?? data.state)?.toLowerCase();
   if (!word) return { kind: "invalid", reason: 'Say "status": "up" or "status": "down".' };
   if (word === "test") return { kind: "ignored", reason: "A test message. The webhook works." };
+  if (ALIVE.includes(word)) {
+    return { kind: "ignored", reason: "Heard. The link's state is unchanged." };
+  }
   const state = UP.includes(word) ? "up" : DOWN.includes(word) ? "down" : null;
   if (!state) return { kind: "invalid", reason: `"${word.slice(0, 40)}" is not up or down.` };
   const at = readTime(data.time ?? data.at);

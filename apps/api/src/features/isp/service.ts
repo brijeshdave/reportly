@@ -17,7 +17,9 @@ import {
   type IspOutage,
   type IspSummary,
   type IspWebhook,
+  MOST_WEBHOOKS,
   type RecordSignal,
+  type SaveIspWebhook,
   addDays,
   civilDay,
   daysApart,
@@ -57,18 +59,40 @@ export async function requireIsp(ctx: AuthContext): Promise<string> {
 
 const iso = (at: Date | null) => at?.toISOString() ?? null;
 
-function toLink({ companyId: _, credentialsSealed, ...row }: repo.LinkRow): IspLink {
+/** Whether a tool that should call regularly has stopped. */
+function isSilent(hook: repo.WebhookRow, now: Date): boolean {
+  if (hook.expectMinutes === null) return false;
+  const since = Math.max(hook.lastHeardAt?.getTime() ?? 0, hook.expectSince.getTime());
+  return now.getTime() - since > hook.expectMinutes * 60_000;
+}
+
+function toLink(
+  { companyId: _, credentialsSealed, ...row }: repo.LinkRow,
+  hooks: repo.WebhookRow[],
+): IspLink {
+  const now = new Date();
   return {
     ...row,
     hasCredentials: credentialsSealed !== null,
     stateSince: iso(row.stateSince),
     lastSignalAt: iso(row.lastSignalAt),
-    webhookSetAt: iso(row.webhookSetAt),
+    webhooks: hooks
+      .filter((h) => h.linkId === row.id)
+      .map((h) => ({
+        id: h.id,
+        name: h.name,
+        setAt: h.setAt.toISOString(),
+        lastHeardAt: iso(h.lastHeardAt),
+        expectMinutes: h.expectMinutes,
+        silent: isSilent(h, now),
+      })),
   } as IspLink;
 }
 
 export async function links(ctx: AuthContext, companyId: string): Promise<IspLink[]> {
-  return (await repo.listLinks(ctx, companyId)).map(toLink);
+  const rows = await repo.listLinks(ctx, companyId);
+  const hooks = await repo.webhooksOf(rows.map((r) => r.id));
+  return rows.map((row) => toLink(row, hooks));
 }
 
 async function linkRow(ctx: AuthContext, companyId: string, id: string): Promise<repo.LinkRow> {
@@ -78,7 +102,7 @@ async function linkRow(ctx: AuthContext, companyId: string, id: string): Promise
 }
 
 export async function link(ctx: AuthContext, companyId: string, id: string): Promise<IspLink> {
-  return toLink(await linkRow(ctx, companyId, id));
+  return toLink(await linkRow(ctx, companyId, id), await repo.webhooksOf([id]));
 }
 
 /* -------------------------------- credentials ------------------------------- */
@@ -172,7 +196,7 @@ export async function updateLink(
 
 /** Close the books on a link: from now on nothing is known about it, and nothing asked. */
 export async function retire(companyId: string, id: string, userId: string): Promise<void> {
-  await repo.setWebhook(id, null);
+  await repo.deleteWebhooks(id);
   await repo.recordSignal(companyId, id, {
     state: "unknown",
     at: new Date(),
@@ -186,26 +210,92 @@ export async function retire(companyId: string, id: string, userId: string): Pro
 
 const fingerprint = (secret: string) => createHash("sha256").update(secret).digest("hex");
 
-/** Make a new secret, ending the old one. This is the only time it can be read. */
+const newSecret = () => `isp_${randomBytes(32).toString("base64url")}`;
+
+async function hookRow(
+  ctx: AuthContext,
+  companyId: string,
+  linkId: string,
+  id: string,
+): Promise<repo.WebhookRow> {
+  await linkRow(ctx, companyId, linkId);
+  const row = (await repo.webhooksOf([linkId])).find((h) => h.id === id);
+  if (!row) throw notFound("Webhook not found");
+  return row;
+}
+
+async function checkHookName(linkId: string, name: string, id: string | null): Promise<void> {
+  const others = (await repo.webhooksOf([linkId])).filter((h) => h.id !== id);
+  if (others.some((h) => h.name.toLowerCase() === name.toLowerCase())) {
+    const message = "This link has a webhook of that name.";
+    throw invalid(message, { name: message });
+  }
+  if (id === null && others.length >= MOST_WEBHOOKS) {
+    throw invalid(`A link can have ${MOST_WEBHOOKS} webhooks.`);
+  }
+}
+
+/** Let one more tool report on a link. This is the only time its secret can be read. */
 export async function createWebhook(
   ctx: AuthContext,
   companyId: string,
+  linkId: string,
+  input: Required<SaveIspWebhook>,
+): Promise<IspWebhook> {
+  const row = await linkRow(ctx, companyId, linkId);
+  if (row.status !== "active") throw invalid("A discontinued link takes no signals.");
+  await checkHookName(linkId, input.name, null);
+  const secret = newSecret();
+  const id = await repo.insertWebhook({ linkId, ...input, hash: fingerprint(secret) });
+  return { id, path: `/isp/hook/${linkId}`, secret };
+}
+
+export async function updateWebhook(
+  ctx: AuthContext,
+  companyId: string,
+  linkId: string,
+  id: string,
+  input: Required<SaveIspWebhook>,
+): Promise<IspLink> {
+  const before = await hookRow(ctx, companyId, linkId, id);
+  await checkHookName(linkId, input.name, id);
+  await repo.updateWebhook(id, {
+    ...input,
+    // A new expectation starts now, not from a call made under the old one.
+    ...(input.expectMinutes !== before.expectMinutes
+      ? { expectSince: new Date(), silentToldAt: null }
+      : {}),
+  });
+  return link(ctx, companyId, linkId);
+}
+
+/** Make a new secret for one tool, ending its old one. The others are not touched. */
+export async function replaceSecret(
+  ctx: AuthContext,
+  companyId: string,
+  linkId: string,
   id: string,
 ): Promise<IspWebhook> {
-  const row = await linkRow(ctx, companyId, id);
-  if (row.status !== "active") throw invalid("A discontinued link takes no signals.");
-  const secret = `isp_${randomBytes(32).toString("base64url")}`;
-  await repo.setWebhook(id, fingerprint(secret));
-  return { path: `/isp/hook/${id}`, secret };
+  await hookRow(ctx, companyId, linkId, id);
+  const secret = newSecret();
+  const now = new Date();
+  await repo.updateWebhook(id, {
+    hash: fingerprint(secret),
+    setAt: now,
+    expectSince: now,
+    silentToldAt: null,
+  });
+  return { id, path: `/isp/hook/${linkId}`, secret };
 }
 
 export async function revokeWebhook(
   ctx: AuthContext,
   companyId: string,
+  linkId: string,
   id: string,
 ): Promise<void> {
-  await linkRow(ctx, companyId, id);
-  await repo.setWebhook(id, null);
+  await hookRow(ctx, companyId, linkId, id);
+  await repo.deleteWebhooks(linkId, id);
 }
 
 /**
@@ -221,11 +311,14 @@ export async function receive(
 ): Promise<{ recorded: boolean; message: string }> {
   const row = await repo.linkForWebhook(linkId);
   const given = Buffer.from(fingerprint(secret ?? ""));
-  const wanted = Buffer.from(row?.webhookHash ?? fingerprint(randomBytes(8).toString("hex")));
-  const right = timingSafeEqual(given, wanted);
+  // Every one is compared, and one that cannot match where there are none.
+  const hooks = row ? await repo.webhooksOf([linkId]) : [];
+  const nothing = Buffer.from(fingerprint(randomBytes(8).toString("hex")));
+  timingSafeEqual(given, nothing);
+  const hook = hooks.filter((h) => timingSafeEqual(given, Buffer.from(h.hash)))[0];
   if (
     !row ||
-    !right ||
+    !hook ||
     row.status !== "active" ||
     row.companyStatus !== "active" ||
     !(await isFeatureOn("ispMonitoring", row.companyId))
@@ -238,6 +331,9 @@ export async function receive(
   }
 
   const signal = parseSignal(body);
+  if (signal.kind !== "invalid") {
+    await repo.updateWebhook(hook.id, { lastHeardAt: new Date(), silentToldAt: null });
+  }
   if (signal.kind === "ignored") return { recorded: false, message: signal.reason };
   if (signal.kind === "invalid") throw invalid(signal.reason);
   if (row.monitorId && signal.monitorId && row.monitorId !== signal.monitorId) {
@@ -259,6 +355,7 @@ export async function receive(
     source: "webhook",
     message: signal.message,
     recordedBy: null,
+    webhookName: hook.name,
   });
   return { recorded: true, message: `Recorded as ${signal.state}.` };
 }
@@ -272,29 +369,36 @@ export async function recordByHand(
   const row = await linkRow(ctx, companyId, id);
   if (row.status !== "active") throw invalid("A discontinued link takes no signals.");
   const at = new Date(input.at);
-  if (at > new Date()) throw invalid("Check the time.", { at: "That has not happened yet." });
-  if (Date.now() - at.getTime() > OLDEST_SIGNAL_DAYS * 86_400_000) {
+  const until = input.until ? new Date(input.until) : null;
+  const now = new Date();
+  if (at > now) throw invalid("Check the time.", { at: "That has not happened yet." });
+  if (until && until > now) {
+    throw invalid("Check the time.", { until: "That has not happened yet." });
+  }
+  if (now.getTime() - at.getTime() > OLDEST_SIGNAL_DAYS * 86_400_000) {
     throw invalid("Check the time.", { at: `More than ${OLDEST_SIGNAL_DAYS} days ago.` });
   }
-  await take(companyId, id, {
-    state: input.state,
-    at,
-    source: "manual",
-    message: input.message,
-    recordedBy: ctx.userId,
-  });
+  const said = { source: "manual" as const, message: input.message, recordedBy: ctx.userId };
+  // An outage already over is a record, not news: nobody is told a link is down when it is up.
+  await take(companyId, id, { ...said, state: input.state, at }, until === null);
+  if (until) await take(companyId, id, { ...said, state: "up", at: until }, false);
   return link(ctx, companyId, id);
 }
 
 /** Record it, tell people if it is news, and redo any finished day it falls in. */
-async function take(companyId: string, linkId: string, signal: repo.Signal): Promise<void> {
+async function take(
+  companyId: string,
+  linkId: string,
+  signal: repo.Signal,
+  news = true,
+): Promise<void> {
   const result = await repo.recordSignal(companyId, linkId, signal);
   if (!result.changed) return;
   const timeZone = await timezoneFor(companyId);
   const today = await todayFor(companyId);
   const day = civilDay(signal.at, timeZone);
   if (day < today) await summariseDays(companyId, [linkId], day, addDays(today, -1), timeZone);
-  if (!result.latest) return;
+  if (!result.latest || !news) return;
 
   const row = await repo.getLink(systemContext(companyId), companyId, linkId);
   if (!row) return;
@@ -482,6 +586,23 @@ async function remindAboutExpiry(companyId: string, days: number, now: Date): Pr
   }
 }
 
+/** A tool that stopped calling is not an outage, but the next one could go unseen. */
+async function tellAboutSilence(companyId: string, now: Date): Promise<void> {
+  for (const hook of await repo.silentWebhooks(companyId, now)) {
+    await repo.updateWebhook(hook.id, { silentToldAt: now });
+    const since = hook.lastHeardAt ?? hook.expectSince;
+    const minutes = (now.getTime() - since.getTime()) / 60_000;
+    await notify({
+      type: "isp.silent",
+      companyId,
+      actorUserId: null,
+      title: `${hook.name} has gone quiet about ${hook.linkName}`,
+      body: `Nothing heard for ${formatDurationMinutes(minutes)}. Check that it is running. An outage it missed can be recorded by hand.`,
+      link: `/isp/links/${hook.linkId}`,
+    });
+  }
+}
+
 /** The every-few-minutes look at what is due. Safe to run at any time, any number of times. */
 export async function runIspChecks(now = new Date()): Promise<{ companies: number }> {
   let companies = 0;
@@ -491,6 +612,7 @@ export async function runIspChecks(now = new Date()): Promise<{ companies: numbe
     try {
       const { srAfterMinutes, expiryNoticeDays } = await alerts(companyId);
       await summariseFinished(companyId, now);
+      await tellAboutSilence(companyId, now);
       if (srAfterMinutes !== null) await remindAboutSr(companyId, srAfterMinutes, now);
       if (expiryNoticeDays !== null) await remindAboutExpiry(companyId, expiryNoticeDays, now);
     } catch (err) {

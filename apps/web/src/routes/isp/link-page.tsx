@@ -215,7 +215,7 @@ function LinkForm({ link, readOnly }: { link?: IspLink; readOnly: boolean }) {
             {link ? (
               <Field
                 label="Status"
-                hint="Discontinuing ends its webhook. Its history stays."
+                hint="Discontinuing ends its webhooks. Its history stays."
                 error={form.errorFor("status")}
               >
                 {(aria) => (
@@ -329,7 +329,7 @@ function History({ linkId }: { linkId: string }) {
             <div className="text-xs text-muted-foreground">
               {[
                 e.source === "webhook"
-                  ? "By the webhook"
+                  ? `By ${e.webhookName ?? "the webhook"}`
                   : `By ${e.recordedByName ?? "somebody since removed"}`,
                 e.repeats > 0 ? `said ${e.repeats + 1} times` : null,
                 e.message,
