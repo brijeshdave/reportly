@@ -69,7 +69,8 @@ const ELSEWHERE: Omit<SettingHit, "id">[] = [
   {
     label: "Snipe-IT connection and fields",
     where: "Snipe-IT sync › Setup",
-    words: "snipeit token api address map field daily sync device",
+    words:
+      "snipeit token api address map field daily hourly interval every hours automatic schedule sync device",
     target: { to: "/device-sync", tab: "setup" },
     permission: PERMISSIONS.DEVICE_SYNC_MANAGE,
   },

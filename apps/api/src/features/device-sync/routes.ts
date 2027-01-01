@@ -143,6 +143,29 @@ export async function deviceSyncRoutes(fastify: FastifyInstance): Promise<void> 
   );
 
   app.post(
+    "/device-sync/sync-now",
+    {
+      preHandler: guard(PERMISSIONS.DEVICE_SYNC_RUN),
+      schema: {
+        tags,
+        summary: "Sync now: compare and apply in the background, without a preview",
+        description:
+          "Needs one sync to have been previewed and applied before. Never removes a " +
+          "device. Answers at once; `running` turns false when it has finished. 409 while " +
+          "another sync is running.",
+        response: { 202: deviceSyncConfigSchema },
+      },
+    },
+    async (request, reply) => {
+      const companyId = await sync.requireDeviceSync(request.ctx!);
+      const config = await sync.syncNow(companyId, request.ctx!.userId);
+      await recordAudit(request, request.ctx!, { action: "device-sync.sync-now" });
+      reply.status(202);
+      return config;
+    },
+  );
+
+  app.post(
     "/device-sync/runs/:id/apply",
     {
       preHandler: guard(PERMISSIONS.DEVICE_SYNC_RUN),

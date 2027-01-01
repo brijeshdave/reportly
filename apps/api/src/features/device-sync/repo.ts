@@ -13,7 +13,7 @@ import {
   type SyncRunSummary,
   syncCountsSchema,
 } from "@reportly/shared";
-import { type SQL, and, desc, eq, inArray, sql } from "drizzle-orm";
+import { type SQL, and, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 
 import { db } from "@/core/db/index.js";
 import {
@@ -61,6 +61,58 @@ export async function saveConnection(
       target: deviceSyncConnections.companyId,
       set: { ...values, updatedAt: new Date() },
     });
+}
+
+/** A sync that has held its place this long was cut off, and no longer counts. */
+export const CLAIM_MS = 30 * 60 * 1000;
+
+/** Take the company's one place for a sync. False when another has it. */
+export async function claimSync(
+  companyId: string,
+  since: Date,
+  automatic = false,
+): Promise<boolean> {
+  const rows = await db
+    .update(deviceSyncConnections)
+    .set({ runningSince: since, ...(automatic ? { lastAutoAt: since } : {}) })
+    .where(
+      and(
+        eq(deviceSyncConnections.companyId, companyId),
+        or(
+          isNull(deviceSyncConnections.runningSince),
+          lt(deviceSyncConnections.runningSince, new Date(since.getTime() - CLAIM_MS)),
+        ),
+      ),
+    )
+    .returning({ companyId: deviceSyncConnections.companyId });
+  return rows.length > 0;
+}
+
+/** Give the place back, unless somebody else has it by now. */
+export async function releaseSync(companyId: string, since: Date): Promise<void> {
+  await db
+    .update(deviceSyncConnections)
+    .set({ runningSince: null })
+    .where(
+      and(
+        eq(deviceSyncConnections.companyId, companyId),
+        eq(deviceSyncConnections.runningSince, since),
+      ),
+    );
+}
+
+/**
+ * Note how a sync went. `updatedAt` is left alone: it says when the setup changed, and
+ * a preview is refused when that is later than the preview.
+ */
+export async function noteSync(
+  companyId: string,
+  values: { lastCheckedAt?: Date; lastError?: string | null; pausedAt?: Date | null },
+): Promise<void> {
+  await db
+    .update(deviceSyncConnections)
+    .set(values)
+    .where(eq(deviceSyncConnections.companyId, companyId));
 }
 
 /** Whether any record names the device. Deleting one would take its history along. */

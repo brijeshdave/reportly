@@ -87,6 +87,9 @@ export const syncAliasSchema = z.object({
 });
 export type SyncAlias = z.infer<typeof syncAliasSchema>;
 
+/** How often a sync may run by itself, in hours. */
+export const SYNC_INTERVALS = [1, 2, 4, 6, 12, 24] as const;
+
 export const saveDeviceSyncSchema = z.object({
   baseUrl: z
     .url({ protocol: /^https?$/, message: "Type the full address, starting https://" })
@@ -111,8 +114,10 @@ export const saveDeviceSyncSchema = z.object({
   createNew: z.boolean().default(true),
   /** A device that has gone from Snipe-IT: say so, or retire it here as well. */
   missing: z.enum(["flag", "deactivate"]).default("flag"),
-  /** The hour of the day, in the company's time zone, or null for by hand only. */
+  /** Run once a day at this hour, in the company's time zone. Not with `everyHours`. */
   dailyHour: z.number().int().min(0).max(23).nullable().default(null),
+  /** Run again this many hours after the last automatic run. Both null is by hand only. */
+  everyHours: z.literal(SYNC_INTERVALS).nullable().default(null),
   aliases: z.array(syncAliasSchema).max(1000).default([]),
 });
 export type SaveDeviceSync = z.infer<typeof saveDeviceSyncSchema>;
@@ -120,6 +125,16 @@ export type SaveDeviceSync = z.infer<typeof saveDeviceSyncSchema>;
 export const deviceSyncConfigSchema = saveDeviceSyncSchema.omit({ token: true }).extend({
   baseUrl: z.string(),
   tokenSet: z.boolean(),
+  /** A sync, preview or undo is going on, and another has to wait for it. */
+  running: z.boolean(),
+  /** Automatic runs wait for somebody to sync by hand, because one was undone. */
+  paused: z.boolean(),
+  /** When a sync last finished, whether or not it found anything to change. */
+  lastCheckedAt: z.string().datetime().nullable(),
+  /** When the next one by interval is due. Null for the other ways of running. */
+  nextRunAt: z.string().datetime().nullable(),
+  /** Why the last automatic run failed. Null once one has worked. */
+  lastError: z.string().nullable(),
 });
 export type DeviceSyncConfig = z.infer<typeof deviceSyncConfigSchema>;
 

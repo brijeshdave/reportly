@@ -945,8 +945,18 @@ export const deviceSyncConnections = pgTable("device_sync_connections", {
   baseUrl: text("base_url").notNull(),
   /** Sealed by core/secret-box. Never the token itself. */
   tokenSealed: text("token_sealed").notNull(),
-  /** Everything else on the screen, as `deviceSyncConfigSchema` describes it. */
+  /** Everything else on the screen, as `saveDeviceSyncSchema` describes it. */
   config: jsonb("config").notNull(),
+  /** Set while a sync is going on, so a second one never starts beside it. */
+  runningSince: timestamp("running_since", { withTimezone: true }),
+  /** When a sync last finished, whether or not it changed anything. */
+  lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
+  /** When the last automatic one was started, which the next is counted from. */
+  lastAutoAt: timestamp("last_auto_at", { withTimezone: true }),
+  /** Why the last automatic one failed. Null once one has worked. */
+  lastError: text("last_error"),
+  /** Set when a sync is undone: automatic ones would only put it all back. */
+  pausedAt: timestamp("paused_at", { withTimezone: true }),
   ...timestamps,
 });
 

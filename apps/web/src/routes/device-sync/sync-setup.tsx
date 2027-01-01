@@ -6,6 +6,7 @@
 import {
   type DeviceSyncConfig,
   SNIPE_FIELDS,
+  SYNC_INTERVALS,
   SYNC_TARGETS,
   SYNC_TARGET_LABELS,
   type SyncTarget,
@@ -227,28 +228,56 @@ export function SyncSetup({ config }: { config: DeviceSyncConfig }) {
       <Card className="space-y-4 p-6">
         <h2 className="text-sm font-semibold">Running</h2>
         <Field
-          label="Every day at"
-          error={form.errorFor("dailyHour")}
-          hint="In this company's time zone. Preview and apply one sync by hand first."
+          label="Sync automatically"
+          error={form.errorFor("everyHours")}
+          hint="Preview and apply one sync by hand first. Sync now works whichever you choose."
         >
           {(props) => (
             <Select
               {...props}
-              className="w-48"
-              value={values.dailyHour ?? ""}
-              onChange={(e) =>
-                form.set("dailyHour", e.target.value === "" ? null : Number(e.target.value))
-              }
+              className="w-72"
+              value={values.dailyHour !== null ? "daily" : (values.everyHours ?? "")}
+              onChange={(e) => {
+                const choice = e.target.value;
+                form.set("dailyHour", choice === "daily" ? 1 : null);
+                form.set(
+                  "everyHours",
+                  SYNC_INTERVALS.find((hours) => String(hours) === choice) ?? null,
+                );
+              }}
             >
               <option value="">Only by hand</option>
-              {Array.from({ length: 24 }, (_, hour) => (
-                <option key={hour} value={hour}>
-                  {String(hour).padStart(2, "0")}:00
+              {SYNC_INTERVALS.map((hours) => (
+                <option key={hours} value={hours}>
+                  {hours === 1 ? "Every hour" : `Every ${hours} hours`}
                 </option>
               ))}
+              <option value="daily">Every day at a set time</option>
             </Select>
           )}
         </Field>
+        {values.dailyHour !== null ? (
+          <Field
+            label="Every day at"
+            error={form.errorFor("dailyHour")}
+            hint="In this company's time zone."
+          >
+            {(props) => (
+              <Select
+                {...props}
+                className="w-48"
+                value={values.dailyHour ?? ""}
+                onChange={(e) => form.set("dailyHour", Number(e.target.value))}
+              >
+                {Array.from({ length: 24 }, (_, hour) => (
+                  <option key={hour} value={hour}>
+                    {String(hour).padStart(2, "0")}:00
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+        ) : null}
         <Field label="When a synced device is no longer in Snipe-IT">
           {(props) => (
             <Select

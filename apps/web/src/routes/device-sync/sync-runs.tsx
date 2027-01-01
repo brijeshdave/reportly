@@ -11,7 +11,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { RefreshCw } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { usePermission } from "@/components/can.js";
 import { ConfirmDialog } from "@/components/confirm-dialog.js";
@@ -24,6 +24,7 @@ import {
   fetchSyncRuns,
   previewSync,
   restoreSync,
+  syncNow,
 } from "@/services/device-sync.js";
 
 const STATUS: Record<
@@ -52,6 +53,7 @@ export function SyncRuns({ config }: { config: DeviceSyncConfig }) {
   const canRun = usePermission(PERMISSIONS.DEVICE_SYNC_RUN);
   const [openId, setOpenId] = useState<string | null>(null);
   const [removeOthers, setRemoveOthers] = useState(false);
+  const [askingNow, setAskingNow] = useState(false);
   const runs = useQuery({ queryKey: ["device-sync", "runs"], queryFn: fetchSyncRuns });
 
   const preview = useMutation({
@@ -62,6 +64,17 @@ export function SyncRuns({ config }: { config: DeviceSyncConfig }) {
     },
   });
 
+  // It finishes in the background, so what it did is fetched when it stops.
+  const wasRunning = useRef(config.running);
+  useEffect(() => {
+    if (wasRunning.current && !config.running) {
+      setOpenId(null);
+      void queryClient.invalidateQueries({ queryKey: ["device-sync", "runs"] });
+      void queryClient.invalidateQueries({ queryKey: ["devices"] });
+    }
+    wasRunning.current = config.running;
+  }, [config.running, queryClient]);
+
   if (runs.isLoading) return <Spinner />;
   if (runs.error || !runs.data) return <ErrorAlert error={runs.error} />;
 
@@ -69,8 +82,20 @@ export function SyncRuns({ config }: { config: DeviceSyncConfig }) {
   return (
     <div className="flex flex-col gap-4 pt-6">
       {preview.error ? <ErrorAlert error={preview.error} /> : null}
+      <SyncState config={config} />
       {canRun ? (
         <div className="space-y-3">
+          <div className="flex items-center gap-3">
+            <Button
+              disabled={!config.tokenSet || config.running || preview.isPending}
+              onClick={() => setAskingNow(true)}
+            >
+              Sync now
+            </Button>
+            <span className="text-sm text-muted-foreground">
+              Applies every change straight away. Nothing is removed.
+            </span>
+          </div>
           <label className="flex items-start gap-2 text-sm">
             <input
               type="checkbox"
@@ -88,7 +113,8 @@ export function SyncRuns({ config }: { config: DeviceSyncConfig }) {
           </label>
           <div className="flex items-center gap-3">
             <Button
-              disabled={!config.tokenSet || preview.isPending}
+              variant="secondary"
+              disabled={!config.tokenSet || config.running || preview.isPending}
               onClick={() => preview.mutate()}
             >
               {preview.isPending ? <Spinner /> : null}
@@ -119,7 +145,7 @@ export function SyncRuns({ config }: { config: DeviceSyncConfig }) {
           {runs.data.map((run) => (
             <option key={run.id} value={run.id}>
               {formatDateTime(run.createdAt)} · {STATUS[run.status].label} ·{" "}
-              {run.trigger === "schedule" ? "Daily" : (run.startedByName ?? "By hand")}
+              {run.trigger === "schedule" ? "Automatic" : (run.startedByName ?? "By hand")}
             </option>
           ))}
         </Select>
@@ -132,6 +158,62 @@ export function SyncRuns({ config }: { config: DeviceSyncConfig }) {
           newestApplied={runs.data.find((r) => r.status === "applied")?.id === shownId}
           canRun={canRun}
         />
+      ) : null}
+
+      <ConfirmDialog
+        open={askingNow}
+        title="Sync now?"
+        description="Devices are added and changed to match Snipe-IT, without a preview. You can undo it from this page."
+        confirmLabel="Sync now"
+        onConfirm={async () => {
+          queryClient.setQueryData(["device-sync", "config"], await syncNow());
+        }}
+        onClose={() => setAskingNow(false)}
+      />
+    </div>
+  );
+}
+
+function scheduleText(config: DeviceSyncConfig): string {
+  if (config.everyHours !== null) {
+    return `Syncs by itself every ${config.everyHours === 1 ? "hour" : `${config.everyHours} hours`}.`;
+  }
+  if (config.dailyHour !== null) {
+    return `Syncs by itself every day at ${String(config.dailyHour).padStart(2, "0")}:00.`;
+  }
+  return "Syncs only by hand.";
+}
+
+/** Whether one is going on, when it last did and will again, and what is stopping it. */
+function SyncState({ config }: { config: DeviceSyncConfig }) {
+  if (!config.tokenSet) return null;
+  return (
+    <div className="space-y-3">
+      <p className="text-sm" role="status">
+        {config.running ? (
+          <span className="flex items-center gap-2 font-medium">
+            <Spinner /> A sync is running. Another can start when it has finished.
+          </span>
+        ) : (
+          <>
+            {scheduleText(config)}
+            {config.lastCheckedAt ? ` Last synced ${formatDateTime(config.lastCheckedAt)}.` : ""}
+            {config.nextRunAt
+              ? Date.parse(config.nextRunAt) > Date.now()
+                ? ` Next ${formatDateTime(config.nextRunAt)}.`
+                : " Next within a few minutes."
+              : ""}
+          </>
+        )}
+      </p>
+      {config.paused ? (
+        <Alert tone="warning">
+          Automatic syncs are paused because one was undone. They start again after you apply a
+          preview or use Sync now.
+        </Alert>
+      ) : null}
+      {config.lastError ? (
+        <Alert tone="error">The last automatic sync failed: {config.lastError}</Alert>
       ) : null}
     </div>
   );

@@ -11,7 +11,7 @@ import { runLogRetention } from "@/core/logging/retention.js";
 import { queueConnection } from "@/core/queue/connection.js";
 import { checkQueueHealth } from "@/core/queue/health.js";
 import { getSystemSetting } from "@/core/settings/service.js";
-import { runDueSyncs } from "@/features/device-sync/service.js";
+import { startDueSyncs } from "@/features/device-sync/service.js";
 import { pruneRead } from "@/features/notifications/repo.js";
 import { runPrintLogReminders } from "@/features/print-log/service.js";
 import { runStorageLogReminders } from "@/features/storage-log/service.js";
@@ -115,14 +115,15 @@ export async function scheduleReminderSweep(): Promise<void> {
 }
 
 /**
- * Register the hourly look for a device sync that is due.
+ * Register the look for a device sync that is due.
  *
- * Hourly because each company picks its own hour, in its own time zone.
+ * Every five minutes, so one that had to wait for an open preview or for another sync
+ * starts soon after. The sync itself is a job on its own queue.
  */
 export async function scheduleDeviceSync(): Promise<void> {
   await getMaintenanceQueue().upsertJobScheduler(
     DEVICE_SYNC_JOB,
-    { pattern: "5 * * * *" },
+    { pattern: "*/5 * * * *" },
     { name: DEVICE_SYNC_JOB },
   );
 }
@@ -184,8 +185,8 @@ export function createMaintenanceWorker(): Worker {
         return;
       }
       if (job.name === DEVICE_SYNC_JOB) {
-        const result = await runDueSyncs();
-        logger.info({ feature: "maintenance", ...result }, "Device sync check completed");
+        const { started } = await startDueSyncs();
+        if (started > 0) logger.info({ feature: "maintenance", started }, "Device syncs started");
         return;
       }
       if (job.name === REMINDER_SWEEP_JOB) {

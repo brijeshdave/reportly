@@ -12,6 +12,7 @@
 import type { Queue } from "bullmq";
 
 import { getBackupQueue } from "@/core/queue/backup.js";
+import { getDeviceSyncQueue } from "@/core/queue/device-sync.js";
 import { getEmailQueue } from "@/core/queue/email.js";
 import { getMaintenanceQueue } from "@/core/queue/maintenance.js";
 import { getNotificationQueue } from "@/core/queue/notifications.js";
@@ -60,6 +61,12 @@ export const QUEUE_REGISTRY: readonly QueueEntry[] = [
     label: "Routine awards",
     description: "The month-end run that scores completed routines into the points ledger.",
     get: getRoutineAwardQueue,
+  },
+  {
+    id: "device-sync",
+    label: "Snipe-IT sync",
+    description: "One job per sync of the device register, started by hand or by its schedule.",
+    get: getDeviceSyncQueue,
   },
 ];
 

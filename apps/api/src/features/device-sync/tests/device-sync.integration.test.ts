@@ -20,7 +20,8 @@ import {
   partModelCompatibility,
   partModels,
 } from "@/core/db/schema.js";
-import { runDueSyncs } from "@/features/device-sync/service.js";
+import { closeDeviceSyncQueue, getDeviceSyncQueue } from "@/core/queue/device-sync.js";
+import { runSync, startDueSyncs } from "@/features/device-sync/service.js";
 import { resetDb } from "../../../../test/reset-db.js";
 
 const COMPANY = "11111111-1111-1111-1111-111111111111";
@@ -70,6 +71,7 @@ beforeAll(async () => {
   await app.ready();
 });
 afterAll(async () => {
+  await closeDeviceSyncQueue();
   await app.close();
   await new Promise((done) => snipe.close(done));
 });
@@ -92,6 +94,7 @@ const settings = (over: object = {}) => ({
 
 beforeEach(async () => {
   await resetDb();
+  await getDeviceSyncQueue().obliterate({ force: true });
   assets = [];
   claimedTotal = null;
   methods = new Set();
@@ -116,6 +119,15 @@ const preview = async (removeOthers = false) => {
 const apply = (id: string) => inject("POST", `/device-sync/runs/${id}/apply`);
 const byTag = async (tag: string) =>
   (await db.select().from(devices).where(eq(devices.assetTag, tag)))[0];
+
+const waiting = () => getDeviceSyncQueue().getJobs(["waiting"]);
+/** What the worker does, which tests do not start. */
+async function finishJobs() {
+  for (const job of await waiting()) {
+    await runSync(job.data);
+    await job.remove();
+  }
+}
 
 describe("device sync", () => {
   it("is not there for a company that has it off", async () => {
@@ -294,24 +306,153 @@ describe("device sync", () => {
     expect(res.body).not.toContain("secret page");
   });
 
+  const twenty = () =>
+    Array.from({ length: 20 }, (_, i) => hardware(i + 1, `T-${i + 1}`, `D ${i + 1}`));
+  const runs = async () =>
+    (await inject("GET", "/device-sync/runs")).json() as { status: string }[];
+  const config = async () => (await inject("GET", "/device-sync")).json();
+  const after = (hours: number) => new Date(Date.now() + hours * 3_600_000);
+
   it("runs once a day, only after a first run by hand, and stops at a mass clear-out", async () => {
     const early = await inject("PUT", "/device-sync", settings({ dailyHour: 0 }));
     expect(early.statusCode).toBe(400);
 
-    assets = Array.from({ length: 20 }, (_, i) => hardware(i + 1, `T-${i + 1}`, `D ${i + 1}`));
+    assets = twenty();
     await apply((await preview()).id);
     const daily = settings({ dailyHour: 0, missing: "deactivate" });
     expect((await inject("PUT", "/device-sync", daily)).statusCode).toBe(200);
 
     // A filter renamed over there looks exactly like every device leaving.
     assets = [];
-    expect(await runDueSyncs()).toEqual({ ran: 1 });
-    expect(await runDueSyncs()).toEqual({ ran: 0 });
+    expect(await startDueSyncs()).toEqual({ started: 1 });
+    await finishJobs();
+    expect(await startDueSyncs()).toEqual({ started: 0 });
     expect((await byTag("T-1"))?.status).toBe("active");
     const failed = await db
       .select()
       .from(deviceSyncRuns)
       .where(eq(deviceSyncRuns.status, "failed"));
     expect(failed[0]?.error).toMatch(/too many/i);
+  });
+
+  it("takes only the intervals offered, and not together with a time of day", async () => {
+    assets = twenty();
+    await apply((await preview()).id);
+    for (const everyHours of [1, 2, 4, 6, 12, 24]) {
+      const res = await inject("PUT", "/device-sync", settings({ everyHours }));
+      expect(res.statusCode, res.body).toBe(200);
+    }
+    for (const over of [{ everyHours: 3 }, { everyHours: 0 }, { everyHours: 4, dailyHour: 2 }]) {
+      expect((await inject("PUT", "/device-sync", settings(over))).statusCode).toBe(400);
+    }
+  });
+
+  it("runs again when the hours have passed, and lists only the runs with news", async () => {
+    assets = twenty();
+    await apply((await preview()).id);
+    await inject("PUT", "/device-sync", settings({ everyHours: 4 }));
+
+    expect(await startDueSyncs()).toEqual({ started: 1 });
+    await finishJobs();
+    expect(await runs()).toHaveLength(1);
+    expect((await config()).lastCheckedAt).not.toBeNull();
+    expect(await startDueSyncs(after(3.9))).toEqual({ started: 0 });
+
+    assets[0] = hardware(1, "T-1", "Renamed");
+    // The clock is never exact: a few seconds early still counts as four hours.
+    expect(await startDueSyncs(after(3.999))).toEqual({ started: 1 });
+    await finishJobs();
+    expect((await byTag("T-1"))?.name).toBe("Renamed");
+    expect(await runs()).toHaveLength(2);
+  });
+
+  it("starts no second sync until the one running has finished", async () => {
+    assets = twenty();
+    const first = await preview();
+    expect((await inject("POST", "/device-sync/sync-now", {})).statusCode).toBe(400);
+    await apply(first.id);
+    await inject("PUT", "/device-sync", settings({ everyHours: 1 }));
+    assets[0] = hardware(1, "T-1", "Renamed");
+
+    const started = await inject("POST", "/device-sync/sync-now", {});
+    expect(started.statusCode, started.body).toBe(202);
+    expect(started.json().running).toBe(true);
+    for (const url of ["sync-now", "preview", `runs/${first.id}/restore`]) {
+      const res = await inject("POST", `/device-sync/${url}`, {});
+      expect(res.statusCode).toBe(409);
+      expect(res.json().error.message).toMatch(/already running/i);
+    }
+    expect(await startDueSyncs()).toEqual({ started: 0 });
+    expect((await byTag("T-1"))?.name).toBe("D 1");
+
+    const [job] = await waiting();
+    await finishJobs();
+    expect((await byTag("T-1"))?.name).toBe("Renamed");
+    expect((await config()).running).toBe(false);
+    // The queue handing the same job out twice does nothing the second time.
+    assets[0] = hardware(1, "T-1", "Again");
+    await runSync(job!.data);
+    expect((await byTag("T-1"))?.name).toBe("Renamed");
+    expect((await inject("POST", "/device-sync/sync-now", {})).statusCode).toBe(202);
+  });
+
+  it("gives up a place held by a sync that was cut off", async () => {
+    assets = twenty();
+    await apply((await preview()).id);
+    await db
+      .update(deviceSyncConnections)
+      .set({ runningSince: new Date(Date.now() - 31 * 60_000) });
+    expect((await config()).running).toBe(false);
+    expect((await inject("POST", "/device-sync/sync-now", {})).statusCode).toBe(202);
+  });
+
+  it("waits for a preview somebody is reading", async () => {
+    assets = twenty();
+    await apply((await preview()).id);
+    await inject("PUT", "/device-sync", settings({ everyHours: 1 }));
+    const open = await preview();
+    expect(await startDueSyncs()).toEqual({ started: 0 });
+    expect((await apply(open.id)).statusCode).toBe(200);
+    await preview();
+    expect(await startDueSyncs(after(0.6))).toEqual({ started: 1 });
+  });
+
+  it("pauses after an undo, until somebody syncs by hand", async () => {
+    assets = twenty();
+    const { id } = await preview();
+    await apply(id);
+    await inject("PUT", "/device-sync", settings({ everyHours: 1 }));
+    await inject("POST", `/device-sync/runs/${id}/restore`);
+    expect((await config()).paused).toBe(true);
+    expect(await startDueSyncs(after(5))).toEqual({ started: 0 });
+
+    // The setup can still be put right, though no applied run is left.
+    const fixed = await inject("PUT", "/device-sync", settings({ everyHours: 1 }));
+    expect(fixed.statusCode, fixed.body).toBe(200);
+    await apply((await preview()).id);
+    expect((await config()).paused).toBe(false);
+    expect(await startDueSyncs(after(5))).toEqual({ started: 1 });
+  });
+
+  it("reports a failure once, until a sync has worked again", async () => {
+    assets = twenty();
+    await apply((await preview()).id);
+    await inject("PUT", "/device-sync", settings({ everyHours: 1 }));
+    const failures = async () => (await runs()).filter((r) => r.status === "failed").length;
+    const go = async (hours: number) => {
+      expect(await startDueSyncs(after(hours))).toEqual({ started: 1 });
+      await finishJobs();
+    };
+    claimedTotal = 900;
+    await go(0);
+    await go(2);
+    expect(await failures()).toBe(1);
+    expect((await config()).lastError).toMatch(/stopped before/i);
+    claimedTotal = null;
+    await go(4);
+    expect((await config()).lastError).toBeNull();
+    claimedTotal = 900;
+    await go(6);
+    expect(await failures()).toBe(2);
   });
 });

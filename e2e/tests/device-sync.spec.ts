@@ -132,10 +132,25 @@ test("a device comes in from Snipe-IT, and goes again when the sync is undone", 
   await page.goto("/devices");
   await expect(page.getByRole("link", { name })).toBeVisible();
 
+  // In the background, and with nothing new to list, since nothing has changed over there.
   await page.goto("/device-sync");
+  await page.getByRole("button", { name: "Sync now" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Sync now" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByText(/Syncs only by hand\. Last synced/)).toBeVisible();
+
+  await page.goto("/device-sync?tab=setup");
+  await page.getByLabel("Sync automatically").selectOption("Every 4 hours");
+  await page.screenshot({ path: "test-results/device-sync-interval.png", fullPage: true });
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("tab", { name: "Sync", exact: true }).click();
+  await expect(page.getByText(/Syncs by itself every 4 hours/)).toBeVisible();
+  await page.screenshot({ path: "test-results/device-sync-now.png", fullPage: true });
+
   await page.getByRole("button", { name: "Undo this sync" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Undo" }).click();
   await expect(page.getByText("Undone", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Automatic syncs are paused/)).toBeVisible();
   await page.goto("/devices");
   await expect(page.getByRole("button", { name: "Export" })).toBeVisible();
   await expect(page.getByRole("link", { name })).toHaveCount(0);

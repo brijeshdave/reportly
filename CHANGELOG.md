@@ -15,7 +15,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - **Snipe-IT sync.** Fill the device register from Snipe-IT, one way: map its fields,
   custom ones included, onto a device's; preview every change; apply it; undo it. It
-  can run daily. Names that differ are matched on their own tab, types can be created
+  can run every 1, 2, 4, 6, 12 or 24 hours, daily at a set time, or at once with **Sync now**,
+  one at a time and in the background. Names that differ are matched on their own tab, types can be created
   from categories, and devices Snipe-IT lacks can be removed. Off until a superadmin switches it on.
 
 - **Maintenance mode.** Close the app to everybody but superadmins and people with the new

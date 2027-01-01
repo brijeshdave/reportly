@@ -20,6 +20,7 @@ export const fetchSyncRuns = () => http.get<SyncRunSummary[]>("/device-sync/runs
 export const fetchSyncRun = (id: string) => http.get<SyncRun>(`/device-sync/runs/${id}`);
 export const previewSync = (removeOthers: boolean) =>
   http.post<SyncRun>("/device-sync/preview", { removeOthers });
+export const syncNow = () => http.post<DeviceSyncConfig>("/device-sync/sync-now", {});
 export const applySync = (id: string) => http.post<SyncRun>(`/device-sync/runs/${id}/apply`, {});
 export const restoreSync = (id: string) =>
   http.post<{ restored: number; removed: number; kept: number }>(

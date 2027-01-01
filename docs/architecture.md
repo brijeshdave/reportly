@@ -76,7 +76,7 @@ test and e2e stacks share one Redis without colliding.
 
 ## The queues
 
-Five, each with a worker:
+Six, each with a worker:
 
 | Queue           | Carries                                           |
 | --------------- | ------------------------------------------------- |
@@ -85,6 +85,7 @@ Five, each with a worker:
 | `backup`        | Scheduled database and file backups.              |
 | `maintenance`   | Log retention, and the periodic housekeeping.     |
 | `routine-award` | Month-end routine compliance awards.              |
+| `device-sync`   | One job per Snipe-IT sync.                        |
 
 Work that can wait goes on a queue, so a request never blocks on SMTP or on
 `pg_dump`. A queue missing from the registry fails the build — a queue nothing

@@ -89,6 +89,10 @@ first time, or serial and name together when both are unique on each side, and S
 A run stores every field's value before and after, so an applied run is its own
 backup. Undoing one touches only fields still holding what the sync wrote.
 
+A sync holds `running_since` on the connection, taken in one UPDATE, so a second never
+starts beside it. One cut off gives it up after 30 minutes. The housekeeping queue looks for
+due syncs every five minutes, and each runs as a job on the `device-sync` queue.
+
 The API token is sealed with a key derived from `BETTER_AUTH_SECRET` (`core/secret-box.ts`),
 so a database dump does not carry a usable one. Changing that secret means pasting
 the token again. Not covered: a scheduled run never deletes here, and nothing is ever

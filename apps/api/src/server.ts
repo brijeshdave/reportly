@@ -10,6 +10,7 @@ import { reloadLogging } from "@/core/logger.js";
 import { holdDuringMaintenance, watchMaintenance, whenOpen } from "@/core/maintenance-mode.js";
 import { startLogBufferFlusher } from "@/core/logging/buffer.js";
 import { closeLogFile } from "@/core/logging/file-sink.js";
+import { closeDeviceSyncQueue, createDeviceSyncWorker } from "@/core/queue/device-sync.js";
 import { createEmailWorker } from "@/core/queue/email.js";
 import { closeNotificationQueue, createNotificationWorker } from "@/core/queue/notifications.js";
 import {
@@ -71,6 +72,12 @@ async function main(): Promise<void> {
   await scheduleDailyLogReminders();
   await scheduleIspChecks();
 
+  const deviceSyncWorker = createDeviceSyncWorker();
+  await holdDuringMaintenance(deviceSyncWorker);
+  deviceSyncWorker.on("failed", (job, err) => {
+    app.log.error({ err, jobId: job?.id }, "Device sync job failed");
+  });
+
   const routineAwardWorker = createRoutineAwardWorker();
   await holdDuringMaintenance(routineAwardWorker);
   routineAwardWorker.on("failed", (job, err) => {
@@ -103,6 +110,8 @@ async function main(): Promise<void> {
       closeNotificationQueue(),
       maintenanceWorker.close(),
       closeMaintenanceQueue(),
+      deviceSyncWorker.close(),
+      closeDeviceSyncQueue(),
       routineAwardWorker.close(),
       closeRoutineAwardQueue(),
       backupWorker.close(),

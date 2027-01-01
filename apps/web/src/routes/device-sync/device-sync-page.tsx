@@ -25,7 +25,11 @@ const TABS = [
 export function DeviceSyncPage({ tab }: { tab: string }) {
   const navigate = useNavigate({ from: "/device-sync" });
   const canManage = usePermission(PERMISSIONS.DEVICE_SYNC_MANAGE);
-  const config = useQuery({ queryKey: ["device-sync", "config"], queryFn: fetchSyncConfig });
+  const config = useQuery({
+    queryKey: ["device-sync", "config"],
+    queryFn: fetchSyncConfig,
+    refetchInterval: (query) => (query.state.data?.running ? 2_000 : 60_000),
+  });
 
   if (config.isLoading) return <Spinner />;
   if (config.error || !config.data) return <ErrorAlert error={config.error} />;
