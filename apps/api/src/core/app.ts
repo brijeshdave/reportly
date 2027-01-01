@@ -80,6 +80,12 @@ export const API_PREFIX = "/api/v1";
  */
 const BODY_LIMIT_BYTES = 1_048_576; // 1 MiB
 
+/** Trust the first `hops` addresses, counting from the socket inwards. */
+const trustHops =
+  (hops: number) =>
+  (_address: string, hop: number): boolean =>
+    hop < hops;
+
 export async function buildApp(): Promise<FastifyInstance> {
   // The server generic is named rather than inferred. Fastify 5.12 reordered its
   // overloads, and with a `loggerInstance` supplied TypeScript began resolving the
@@ -97,10 +103,10 @@ export async function buildApp(): Promise<FastifyInstance> {
     // forwarded header. Every per-IP rate limit and every audit IP depends on this
     // being right. It defaults to trusting nobody, because trusting a spoofable
     // header on a direct listener is worse than seeing the proxy — see TRUST_PROXY.
-    // A hop count is a legal value — proxy-addr takes a number and Fastify passes
-    // it straight through — but 5.12's type dropped `number` from the union. The
-    // cast keeps TRUST_PROXY=2 working, which is what the production box is set to.
-    trustProxy: trustProxy as Exclude<typeof trustProxy, number> | boolean,
+    // Fastify 5.12 accepts a hop count and then ignores it, leaving request.ip as the
+    // nearest proxy for everybody. Spelled as a function it is honoured again: the
+    // first `trustProxy` addresses, counted from the socket, are ours.
+    trustProxy: typeof trustProxy === "number" ? trustHops(trustProxy) : trustProxy,
   });
 
   await app.register(helmet);
