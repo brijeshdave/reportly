@@ -29,25 +29,51 @@ import { passwordPolicyHook } from "@/core/auth/password-policy.js";
 import { uniqueUsername } from "@/core/auth/username.js";
 import { db } from "@/core/db/index.js";
 import { accounts, sessions, twoFactors, users, verifications } from "@/core/db/schema.js";
-import { corsOrigins, env, trustsForwardedIp, useSecureCookies } from "@/core/env.js";
+import { corsOrigins, env, useSecureCookies } from "@/core/env.js";
 import { inviteEmail, resetPasswordEmail } from "@/core/mail/templates.js";
 import { enqueueEmail } from "@/core/queue/email.js";
 import { enabledProviders } from "@/features/sso/service.js";
-import { redis } from "@/core/redis.js";
+import { incrementWithin, redis } from "@/core/redis.js";
 import { getSystemSetting } from "@/core/settings/service.js";
 
 export const AUTH_BASE_PATH = "/api/v1/auth";
+
+/**
+ * Carries the client address into better-auth. `core/auth/plugin.ts` sets it on
+ * every request it hands over, replacing anything a caller sent under this name.
+ */
+export const CLIENT_IP_HEADER = "x-reportly-client-ip";
 
 /** better-auth stores the email/password credential under this provider id. */
 const CREDENTIAL_PROVIDER = "credential";
 
 type OAuthConfigs = NonNullable<Parameters<typeof genericOAuth>[0]>["config"];
 
+/**
+ * Where an identity provider sends people back to, relative to the auth base path.
+ * better-auth 1.7 moved its own to `/callback/:id`; this is the address already
+ * registered with every provider, so it stays and `plugin.ts` maps it across.
+ */
+export const SSO_CALLBACK_PATH = "/oauth2/callback";
+
 // Providers with a well-known OIDC discovery document; the rest derive theirs
 // from the admin-supplied issuer.
 const WELL_KNOWN_DISCOVERY: Partial<Record<SsoProviderId, string>> = {
   google: "https://accounts.google.com/.well-known/openid-configuration",
-  microsoft: "https://login.microsoftonline.com/common/v2.0/.well-known/openid-configuration",
+};
+
+/**
+ * Microsoft's shared sign-in, written out rather than discovered. Its discovery
+ * document names the issuer as `.../{tenantid}/v2.0`, a placeholder no real token
+ * matches, so better-auth would refuse everybody. The token still comes straight
+ * from Microsoft over TLS, in exchange for our client secret.
+ */
+const MICROSOFT_COMMON = "https://login.microsoftonline.com/common/oauth2/v2.0";
+const MICROSOFT_ENDPOINTS = {
+  authorizationUrl: `${MICROSOFT_COMMON}/authorize`,
+  tokenUrl: `${MICROSOFT_COMMON}/token`,
+  userInfoUrl: "https://graph.microsoft.com/oidc/userinfo",
+  accountSubject: ({ profile }: { profile: { sub?: string | number | null } }) => profile.sub ?? "",
 };
 
 function discoveryUrl(id: SsoProviderId, issuer: string): string {
@@ -62,7 +88,10 @@ async function buildOAuthConfigs(): Promise<OAuthConfigs> {
     providerId: id,
     clientId: config.clientId,
     clientSecret: config.clientSecret,
-    discoveryUrl: discoveryUrl(id, config.issuer),
+    ...(id === "microsoft"
+      ? MICROSOFT_ENDPOINTS
+      : { discoveryUrl: discoveryUrl(id, config.issuer) }),
+    redirectURI: `${env.BETTER_AUTH_URL.replace(/\/+$/, "")}${AUTH_BASE_PATH}${SSO_CALLBACK_PATH}/${id}`,
     scopes: ["openid", "email", "profile"],
     pkce: true,
   }));
@@ -103,6 +132,10 @@ function createAuth(oauthConfigs: OAuthConfigs, settings: AuthSettings) {
       delete: async (key) => {
         await redis.del(key);
       },
+      // Single-use values: read and removed in one step, so two requests arriving
+      // together cannot both spend the same one.
+      getAndDelete: (key) => redis.getdel(key),
+      increment: incrementWithin,
     },
     session: {
       storeSessionInDatabase: true,
@@ -143,12 +176,12 @@ function createAuth(oauthConfigs: OAuthConfigs, settings: AuthSettings) {
     },
     advanced: {
       database: { generateId: () => randomUUID() },
-      // better-auth throttles sign-in and reset per client IP — the brute-force and
-      // enumeration defence. It reads the socket address by default, which is the
-      // proxy, collapsing every client into one bucket. Point it at the forwarded
-      // header, but only when we have said the proxy is trusted (see TRUST_PROXY):
-      // otherwise a direct client could spoof the header and dodge the limit.
-      ...(trustsForwardedIp ? { ipAddress: { ipAddressHeaders: ["x-forwarded-for"] } } : {}),
+      // better-auth throttles per client IP and records it on the session. Left to
+      // itself it reads X-Forwarded-For, which a caller can write, and it refuses a
+      // chain of more than one address, which is what two proxies produce: everybody
+      // would then share one bucket. Fastify has already worked the address out from
+      // TRUST_PROXY, so better-auth is given that answer and reads nothing else.
+      ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] },
       // Spelled out rather than inherited. better-auth would infer `Secure` from
       // the baseURL's scheme on its own, but a session cookie is the one credential
       // the whole app rests on, and "it depends what someone put in an env var" is

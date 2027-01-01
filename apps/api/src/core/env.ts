@@ -429,13 +429,6 @@ export function parseTrustProxy(value: string): boolean | number | string[] {
 
 export const trustProxy: boolean | number | string[] = parseTrustProxy(env.TRUST_PROXY);
 
-/**
- * Whether the client IP is derived from a forwarded header. When it is, better-auth
- * is told to read the same header so its own per-IP rate limiting sees the client
- * and not the proxy — but only then, so a direct client can never spoof it.
- */
-export const trustsForwardedIp: boolean = trustProxy !== false;
-
 /** Parsed list form of CORS_ORIGIN for the CORS plugin. */
 export const corsOrigins: string[] = env.CORS_ORIGIN.split(",")
   .map((origin) => origin.trim())

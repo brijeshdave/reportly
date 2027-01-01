@@ -12,7 +12,7 @@ import {
 } from "@reportly/shared";
 import type { FastifyInstance, FastifyReply, FastifyRequest, preHandlerHookHandler } from "fastify";
 
-import { AUTH_BASE_PATH, getAuth } from "@/core/auth/auth.js";
+import { AUTH_BASE_PATH, CLIENT_IP_HEADER, SSO_CALLBACK_PATH, getAuth } from "@/core/auth/auth.js";
 import { buildAuthContext, hasCompanyAccess } from "@/core/auth/context.js";
 import { isUserActive, mustChangePassword } from "@/core/auth/account-status.js";
 import {
@@ -215,24 +215,30 @@ function identityFrom(body: unknown): string | null {
   return null;
 }
 
-/** Build a WHATWG Headers object from Fastify's incoming headers. */
-function toHeaders(raw: FastifyRequest["headers"]): Headers {
+/** Build a WHATWG Headers object from a Fastify request, with the client's address. */
+function toHeaders(request: FastifyRequest): Headers {
   const headers = new Headers();
-  for (const [key, value] of Object.entries(raw)) {
+  for (const [key, value] of Object.entries(request.headers)) {
     if (Array.isArray(value)) value.forEach((v) => headers.append(key, v));
     else if (value !== undefined) headers.append(key, value);
   }
+  // `set`, not `append`: whatever the caller sent under this name is discarded.
+  headers.set(CLIENT_IP_HEADER, request.ip);
   return headers;
 }
 
 /** Build a WHATWG Request mirroring the Fastify request (for auth.handler). */
 function toWebRequest(request: FastifyRequest): Request {
   const url = new URL(request.url, request.headers.origin ?? "http://localhost");
+  const ssoCallback = `${AUTH_BASE_PATH}${SSO_CALLBACK_PATH}/`;
+  if (url.pathname.startsWith(ssoCallback)) {
+    url.pathname = `${AUTH_BASE_PATH}/callback/${url.pathname.slice(ssoCallback.length)}`;
+  }
   const method = request.method;
   const hasBody = method !== "GET" && method !== "HEAD" && request.body != null;
   return new Request(url.toString(), {
     method,
-    headers: toHeaders(request.headers),
+    headers: toHeaders(request),
     body: hasBody ? JSON.stringify(request.body) : undefined,
   });
 }
@@ -353,7 +359,7 @@ export async function registerAuth(app: FastifyInstance): Promise<void> {
   app.decorate("authenticate", async function (request: FastifyRequest) {
     // First, because everything below reads the database being replaced.
     await assertNotRestoring();
-    const session = await getAuth().api.getSession({ headers: toHeaders(request.headers) });
+    const session = await getAuth().api.getSession({ headers: toHeaders(request) });
     if (!session) {
       throw new AppError(401, ERROR_CODES.UNAUTHENTICATED, "Authentication required");
     }

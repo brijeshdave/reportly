@@ -16,6 +16,18 @@ redis.on("error", () => {
   /* handled per-command; avoid unhandled 'error' events */
 });
 
+/**
+ * Add one to a counter that lives `ttlSeconds` from its first use, and return it.
+ * One transaction, so a crash between the two steps cannot leave a counter that
+ * never expires, and a later call never extends the window.
+ */
+export async function incrementWithin(key: string, ttlSeconds: number): Promise<number> {
+  const results = await redis.multi().set(key, 0, "EX", ttlSeconds, "NX").incr(key).exec();
+  const [error, count] = results?.[1] ?? [new Error("Redis dropped the transaction")];
+  if (error) throw error;
+  return Number(count);
+}
+
 /** Ping Redis; returns true when reachable. */
 export async function pingRedis(): Promise<boolean> {
   try {

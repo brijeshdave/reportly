@@ -49,14 +49,14 @@ overrides:
   # NTLM hash disclosure on Windows. The range in the KEY is what keeps this
   # surgical: only a Vite below the patched version is rewritten, so the app's
   # Vite 8 is left exactly where it is.
-  vite@<6.4.3: "^6.4.3"
+  vite@<6.4.6: "^6.4.6"
   # fast-uri parses a URI's authority too loosely, so a crafted host is read as a
   # different origin — reached through fastify's own router and through
   # fastify-type-provider-zod. Two major lines are in the tree at once, so each is
   # pinned to its own patched version rather than being forced onto one line: a
   # `^4` override would break whatever still asks for `^3`.
-  fast-uri@<3.1.8: "^3.1.8"
-  fast-uri@>=4.0.0 <4.1.5: "^4.1.5"
+  fast-uri@<3.1.9: "^3.1.9"
+  fast-uri@>=4.0.0 <4.2.3: "^4.2.3"
   # Multipart parsing, reached through @fastify/multipart — so this one is on the
   # request path of the running API rather than in the toolchain. An oversized
   # part header and a prototype-pollution route are both denial of service, and a
@@ -69,11 +69,11 @@ overrides:
   shell-quote: ">=1.11.0"
   # In the web bundle, through @tanstack/react-router: an unchecked TypedArray
   # length lets a crafted payload exhaust memory while being deserialised.
-  seroval: ">=1.6.3"
+  seroval: ">=1.6.11"
   # Only in the test toolchain (jsdom under vitest), but the list is long enough to
   # be worth closing: a TLS certificate validation bypass, cross-origin cache
   # poisoning, and several denial-of-service routes.
-  undici: ">=8.10.2"
+  undici: ">=8.12.2"
   # Indexed lookups walk the mappings linearly, so a crafted source map stalls the
   # event loop. Reached twice: Tailwind's Vite plugin, and Vue's compiler under
   # VitePress. Neither ships, but both run on a machine holding a checkout.
@@ -88,3 +88,21 @@ overrides:
   # because "declared but we believe unused" is not worth re-deciding at every
   # audit, and the 2 line still publishes a CommonJS entry point.
   image-size: ">=2.0.3"
+  # eslint asks for cross-spawn 7 and the patched 7 line answers it. Three command
+  # injections, Windows only, on the machines that lint.
+  cross-spawn@<7.1.1: "^7.1.1"
+  # exceljs still asks for unzipper 0.10, whose path check lets a crafted archive
+  # write beside its target directory. Reportly reads spreadsheets from memory and
+  # never extracts to disk, but the files are uploads, so the patched copy it is.
+  unzipper: ">=0.12.5"
+  # @fastify/static (under the API docs page) lists files with glob, and glob and
+  # eslint both match with minimatch. Denial of service through crafted patterns;
+  # the patterns here are our own.
+  glob@>=13.0.0 <15.0.14: "^15.0.14"
+  minimatch@>=10.0.0 <11.0.8: "^11.0.8"
+  # Range parsing that backtracks; reached through fastify and typescript-eslint.
+  semver@>=7.0.0 <7.8.6: "^7.8.6"
+  # Under recharts, in the web bundle.
+  es-toolkit: ">=1.53.1"
+  # Under jsdom, in the test toolchain only.
+  parse5@>=8.0.0 <8.1.1: "^8.1.1"

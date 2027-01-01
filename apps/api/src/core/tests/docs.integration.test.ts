@@ -38,7 +38,7 @@ describe("the OpenAPI document", () => {
     const { paths } = await spec();
     expect(paths).toHaveProperty("/api/v1/auth/sign-in/email");
     expect(paths).toHaveProperty("/api/v1/auth/two-factor/verify-totp");
-    expect(paths).toHaveProperty("/api/v1/auth/sign-in/oauth2");
+    expect(paths).toHaveProperty("/api/v1/auth/sign-in/social");
   });
 
   it("leaves no auth path relative to the auth base", async () => {

@@ -54,9 +54,9 @@ async function enableProvider(issuer: string): Promise<void> {
 async function ssoLogin(startCookie = ""): Promise<string> {
   const init = await app.inject({
     method: "POST",
-    url: `${API_PREFIX}/auth/sign-in/oauth2`,
+    url: `${API_PREFIX}/auth/sign-in/social`,
     headers: startCookie ? { cookie: startCookie } : {},
-    payload: { providerId: PROVIDER, callbackURL: "http://localhost:5173/" },
+    payload: { provider: PROVIDER, callbackURL: "http://localhost:5173/" },
   });
   const authUrl = new URL((init.json() as { url: string }).url);
   const state = authUrl.searchParams.get("state") ?? "";
@@ -76,6 +76,33 @@ function getMe(cookie: string) {
 }
 
 describe("sso login", () => {
+  it("starts a Microsoft sign-in, returning to the address already registered", async () => {
+    const password = await resetSuperadmin();
+    const signIn = await app.inject({
+      method: "POST",
+      url: `${API_PREFIX}/auth/sign-in/email`,
+      payload: { email: "admin@reportly.local", password },
+    });
+    const saved = await app.inject({
+      method: "PUT",
+      url: `${API_PREFIX}/sso/providers/microsoft`,
+      headers: { cookie: cookieFrom(signIn) },
+      payload: { enabled: true, clientId: "cid", clientSecret: "sec", issuer: "" },
+    });
+    expect(saved.statusCode).toBe(200);
+
+    const init = await app.inject({
+      method: "POST",
+      url: `${API_PREFIX}/auth/sign-in/social`,
+      payload: { provider: "microsoft", callbackURL: "http://localhost:5173/" },
+    });
+    const url = new URL((init.json() as { url: string }).url);
+    expect(url.host + url.pathname).toBe("login.microsoftonline.com/common/oauth2/v2.0/authorize");
+    expect(url.searchParams.get("redirect_uri")).toMatch(
+      /\/api\/v1\/auth\/oauth2\/callback\/microsoft$/,
+    );
+  });
+
   it("provisions a new user with no access until assigned", async () => {
     idp = await startMockOidc({ email: "newsso@acme.test", name: "New SSO" });
     try {

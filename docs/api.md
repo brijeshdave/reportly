@@ -39,7 +39,7 @@ over re-declaring shapes.
 - 2FA: enrol `POST /api/v1/auth/two-factor/enable`; a 2FA sign-in returns
   `{ twoFactorRedirect: true }`, then `POST /api/v1/auth/two-factor/verify-totp`
 - Password reset: `POST /api/v1/auth/request-password-reset` `{ email }`
-- SSO: `POST /api/v1/auth/sign-in/oauth2` `{ providerId, callbackURL }`
+- SSO: `POST /api/v1/auth/sign-in/social` `{ provider, callbackURL }`
 - Current user: `GET /api/v1/me` (send `X-Company-Id` to scope permissions)
 
 Superadmin password is set with `pnpm --filter @reportly/api cli reset-superadmin`.

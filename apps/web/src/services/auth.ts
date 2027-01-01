@@ -165,8 +165,8 @@ export function fetchAuthConfig(): Promise<AuthConfig> {
  * the browser leaves Reportly and returns to `callbackURL` once the IdP is done.
  */
 export async function signInWithSso(providerId: string, callbackURL: string): Promise<void> {
-  const { url } = await http.post<{ url: string }>(`${AUTH}/sign-in/oauth2`, {
-    providerId,
+  const { url } = await http.post<{ url: string }>(`${AUTH}/sign-in/social`, {
+    provider: providerId,
     callbackURL,
   });
   window.location.assign(url);

@@ -423,6 +423,9 @@ Whichever provider you use, register this callback:
 
 For example `https://reportly.example.com/api/v1/auth/oauth2/callback/google`.
 
+The provider must sign its ID tokens with a key it publishes (RS256 or similar). In
+Authentik, choose a **signing key** on the provider; without one, sign-in is refused.
+
 ### Account linking
 
 An SSO sign-in links to an existing account when the email matches **and that
