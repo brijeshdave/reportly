@@ -919,6 +919,8 @@ export const devices = pgTable(
     // used to look a device up. Nullable because not every device has one yet, and
     // a NOT NULL here would block registering the ones that do not.
     assetTag: text("asset_tag"),
+    /** The maker's model, such as "HP LaserJet M1005". */
+    model: text("model"),
     typeId: uuid("type_id").references(() => deviceTypes.id, { onDelete: "set null" }),
     assetId: uuid("asset_id").references(() => assets.id, { onDelete: "set null" }),
     departmentId: uuid("department_id").references(() => departments.id, { onDelete: "set null" }),
@@ -2211,6 +2213,8 @@ export const deviceMeterReadings = pgTable(
     }),
     /** The day this is the counter for, on the daily log. The first of a day, whatever its kind. */
     logDay: date("log_day"),
+    /** On a reset: what the counter said before. Null where it had never been read. */
+    setFrom: integer("set_from"),
     note: text("note"),
     readBy: text("read_by").references(() => users.id, { onDelete: "set null" }),
     correctedBy: text("corrected_by").references(() => users.id, { onDelete: "set null" }),

@@ -113,7 +113,10 @@ export async function printLogReport(
           department: e.departmentName ?? "—",
           counter: number(e.pages),
           pages: e.printed === null ? "—" : number(e.printed),
-          kind: KINDS[e.source] ?? e.source,
+          kind:
+            e.source === "reset" && e.setFrom !== null
+              ? `Counter set from ${number(e.setFrom)} to ${number(e.pages)}`
+              : (KINDS[e.source] ?? e.source),
           readBy: e.readByName ?? "—",
           enteredAt: momentIn(e.createdAt, timeZone),
           correctedBy: e.correctedByName ?? "",

@@ -55,6 +55,12 @@ const columns: TableColumn<Device>[] = [
     cell: ({ row }) => <span className="font-mono text-xs">{row.original.identifier ?? "—"}</span>,
   },
   {
+    id: "model",
+    accessorKey: "model",
+    header: "Model",
+    cell: ({ row }) => row.original.model ?? <span className="text-muted-foreground">—</span>,
+  },
+  {
     id: "typeName",
     accessorKey: "typeName",
     header: "Type",
@@ -133,6 +139,7 @@ function filterDefsFor(
     // one their organisation actually stencils on the machine.
     { field: "assetTag", label: "Asset tag", kind: "text" },
     { field: "identifier", label: "Tag / serial", kind: "text" },
+    { field: "model", label: "Model", kind: "text" },
     {
       field: "status",
       label: "Status",

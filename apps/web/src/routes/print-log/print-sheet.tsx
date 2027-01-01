@@ -13,15 +13,26 @@ import {
   formatDateTime,
 } from "@reportly/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Lock, Printer, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { Lock, Printer, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { useMemo, useState } from "react";
 
 import { usePermission } from "@/components/can.js";
 import { ConfirmDialog } from "@/components/confirm-dialog.js";
+import { FilterSidebar } from "@/components/data-table/filter-sidebar.js";
 import { DayNav } from "@/components/day-nav.js";
 import { ErrorAlert } from "@/components/ui/error-alert.js";
 import { Alert, Input, Spinner } from "@/components/ui/form.js";
 import { Badge, Button, Card, EmptyState } from "@/components/ui/primitives.js";
+import {
+  type ListState,
+  clearFilters,
+  filterFor,
+  initialListState,
+  removeFilter,
+  upsertFilter,
+} from "@/lib/list-query.js";
+import { SetCounter } from "@/routes/print-log/set-counter.js";
+import { matchesSheetFilters, sheetFilterDefs } from "@/routes/print-log/sheet-filters.js";
 import { ApiError } from "@/services/http.js";
 import { fetchPrintSheet, removePrintReading, savePrintSheet } from "@/services/print-log.js";
 
@@ -40,6 +51,8 @@ interface Draft {
 
 export function PrintSheetTab() {
   const [day, setDay] = useState<string | undefined>(undefined);
+  // Held above the sheet, so going to another day keeps the same printers in view.
+  const [list, setList] = useState<ListState>(initialListState);
   const sheet = useQuery({
     queryKey: ["print-log", "sheet", day ?? "today"],
     queryFn: () => fetchPrintSheet(day),
@@ -47,7 +60,9 @@ export function PrintSheetTab() {
   if (sheet.isLoading) return <Spinner className="mt-6" />;
   if (sheet.error || !sheet.data) return <ErrorAlert error={sheet.error} />;
   // Keyed by the day, so numbers typed for one can never be saved onto another.
-  return <Sheet key={sheet.data.day} sheet={sheet.data} onDay={setDay} />;
+  return (
+    <Sheet key={sheet.data.day} sheet={sheet.data} onDay={setDay} list={list} onList={setList} />
+  );
 }
 
 const draftOf = ({ reading }: PrintSheetRow): Draft => ({
@@ -56,13 +71,26 @@ const draftOf = ({ reading }: PrintSheetRow): Draft => ({
   note: reading?.note ?? "",
 });
 
-function Sheet({ sheet, onDay }: { sheet: PrintSheet; onDay: (day: string) => void }) {
+function Sheet({
+  sheet,
+  onDay,
+  list,
+  onList,
+}: {
+  sheet: PrintSheet;
+  onDay: (day: string) => void;
+  list: ListState;
+  onList: (change: (now: ListState) => ListState) => void;
+}) {
   const queryClient = useQueryClient();
   const canLog = usePermission(PERMISSIONS.PRINT_LOG_LOG);
   const canCorrect = usePermission(PERMISSIONS.PRINT_LOG_CORRECT);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [removing, setRemoving] = useState<PrintSheetRow | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const canSet = usePermission(PERMISSIONS.DEVICE_METER_RESET) && sheet.day === sheet.today;
   const open = sheet.open && canLog;
+  const defs = useMemo(() => sheetFilterDefs(sheet.rows), [sheet.rows]);
 
   const changed = sheet.rows.flatMap((row) => {
     const draft = drafts[row.deviceId];
@@ -90,7 +118,12 @@ function Sheet({ sheet, onDay }: { sheet: PrintSheet; onDay: (day: string) => vo
     },
   });
   const fields = save.error instanceof ApiError ? save.error.fields : {};
-  const done = sheet.rows.filter((r) => r.reading).length;
+  // One that was refused is always shown, or its message would be out of sight.
+  const shown = sheet.rows.filter(
+    (row) => fields[row.deviceId] !== undefined || matchesSheetFilters(row, list.filters),
+  );
+  const chips = list.filters.filter((filter) => filter.field !== "search");
+  const done = shown.filter((r) => r.reading).length;
   const notWhole = changed.some(({ draft }) => !/^\d+$/.test(draft.pages.trim()));
 
   const edit = (row: PrintSheetRow, change: Partial<Draft>) =>
@@ -104,9 +137,56 @@ function Sheet({ sheet, onDay }: { sheet: PrintSheet; onDay: (day: string) => vo
       <div className="flex flex-wrap items-center gap-2">
         <DayNav day={sheet.day} today={sheet.today} onDay={onDay} />
         <span className="text-sm text-muted-foreground">
-          {done} of {sheet.rows.length} read
+          {done} of {shown.length} read
+          {shown.length < sheet.rows.length ? ` · ${sheet.rows.length} printers in all` : ""}
         </span>
       </div>
+      {sheet.rows.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            type="search"
+            aria-label="Search printers"
+            placeholder="Search printers"
+            className="w-64"
+            value={String(filterFor(list, "search")?.value ?? "")}
+            onChange={(e) => {
+              const { value } = e.target;
+              onList((now) => upsertFilter(now, { field: "search", op: "contains", value }));
+            }}
+          />
+          <Button type="button" variant="secondary" size="sm" onClick={() => setFiltersOpen(true)}>
+            <SlidersHorizontal className="h-4 w-4" aria-hidden />
+            Filters{chips.length > 0 ? ` (${chips.length})` : ""}
+          </Button>
+          {chips.map((filter) => {
+            const def = defs.find((d) => d.field === filter.field);
+            const values = Array.isArray(filter.value) ? filter.value : [filter.value];
+            const text = values
+              .map((v) => def?.options?.find((o) => o.value === v)?.label ?? String(v))
+              .join(", ");
+            return (
+              <button
+                key={filter.field}
+                type="button"
+                aria-label={`Remove the ${def?.label} filter`}
+                className="inline-flex items-center gap-1 rounded-full border border-border px-3 py-1 text-xs hover:bg-muted"
+                onClick={() => onList((now) => removeFilter(now, filter.field))}
+              >
+                {def?.label}: {text}
+                <X className="h-3 w-3" aria-hidden />
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+      <FilterSidebar
+        open={filtersOpen}
+        onClose={() => setFiltersOpen(false)}
+        defs={defs}
+        state={list}
+        onFilterChange={(filter) => onList((now) => upsertFilter(now, filter))}
+        onFiltersClear={() => onList(clearFilters)}
+      />
 
       {!sheet.open && canLog ? (
         <Alert>This day is too far back to fill in. Ask somebody who may correct readings.</Alert>
@@ -127,8 +207,15 @@ function Sheet({ sheet, onDay }: { sheet: PrintSheet; onDay: (day: string) => vo
             if (changed.length > 0 && !notWhole) save.mutate();
           }}
         >
-          <Card className="divide-y divide-border">
-            {sheet.rows.map((row) => (
+          {shown.length === 0 ? (
+            <EmptyState
+              icon={Printer}
+              title="No matches"
+              description="No printers match the filters. Try clearing one."
+            />
+          ) : null}
+          <Card className={shown.length === 0 ? "hidden" : "divide-y divide-border"}>
+            {shown.map((row) => (
               <SheetRow
                 key={row.deviceId}
                 row={row}
@@ -137,6 +224,7 @@ function Sheet({ sheet, onDay }: { sheet: PrintSheet; onDay: (day: string) => vo
                 error={fields[row.deviceId]}
                 editable={open && (row.reading === null || row.reading.editable)}
                 onEdit={(change) => edit(row, change)}
+                canSet={canSet}
                 onRemove={row.reading && canCorrect ? () => setRemoving(row) : undefined}
               />
             ))}
@@ -181,6 +269,7 @@ function SheetRow({
   editable,
   onEdit,
   onRemove,
+  canSet,
 }: {
   row: PrintSheetRow;
   day: string;
@@ -189,13 +278,15 @@ function SheetRow({
   editable: boolean;
   onEdit: (change: Partial<Draft>) => void;
   onRemove?: () => void;
+  canSet: boolean;
 }) {
+  const [setting, setSetting] = useState(false);
   const typed = /^\d+$/.test(draft.pages.trim()) ? Number(draft.pages) : null;
   const lower = typed !== null && row.previous !== null && typed < row.previous.pages;
   const pages =
     typed !== null && row.previous && !lower && !draft.reset ? typed - row.previous.pages : null;
   const span = row.previous ? daysApart(row.previous.day, day) : 0;
-  const place = [row.typeName, row.assetTag, row.locationName, row.departmentName]
+  const place = [row.model, row.typeName, row.assetTag, row.locationName, row.departmentName]
     .filter(Boolean)
     .join(" · ");
   const errorId = `${row.deviceId}-error`;
@@ -222,6 +313,25 @@ function SheetRow({
             <Lock className="h-3 w-3" aria-hidden />
             Locked
           </div>
+        ) : null}
+        {row.counterSet ? (
+          <div className="text-xs text-warning">
+            Counter set{" "}
+            {row.counterSet.from === null ? "" : `from ${row.counterSet.from.toLocaleString()} `}
+            to {row.counterSet.to.toLocaleString()} by {row.counterSet.byName ?? "somebody"},{" "}
+            {formatDateTime(row.counterSet.at)}
+            {row.counterSet.note ? ` · ${row.counterSet.note}` : ""}
+          </div>
+        ) : null}
+        {canSet && !setting ? (
+          <button
+            type="button"
+            className="text-xs font-medium text-primary underline"
+            aria-label={`Set the counter of ${row.name}`}
+            onClick={() => setSetting(true)}
+          >
+            Set counter
+          </button>
         ) : null}
         {row.reading?.correctedAt ? (
           <div className="text-xs text-muted-foreground">
@@ -297,6 +407,7 @@ function SheetRow({
           </button>
         ) : null}
       </div>
+      {setting ? <SetCounter row={row} onClose={() => setSetting(false)} /> : null}
     </div>
   );
 }

@@ -388,6 +388,8 @@ export const meterReadingSchema = z
     pages: z.number().int(),
     readAt: z.string().datetime(),
     source: z.enum(METER_SOURCES),
+    /** On a reset: what the counter said before it. */
+    setFrom: z.number().int().nullable(),
     placementId: uuidSchema.nullable(),
     note: z.string().nullable(),
     readBy: z.string().nullable(),

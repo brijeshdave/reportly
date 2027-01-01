@@ -28,6 +28,7 @@ let seq = 0;
 function reading(over: Partial<MeterReading> = {}): MeterReading {
   seq += 1;
   return {
+    setFrom: null,
     correctedByName: null,
     correctedAt: null,
     id: `r${seq}`,

@@ -23,6 +23,7 @@ export interface MeterReading {
   pages: number;
   readAt: Date;
   source: MeterSource;
+  setFrom: number | null;
   placementId: string | null;
   note: string | null;
   readBy: string | null;
@@ -88,7 +89,9 @@ export async function readingsFor(
 
 export async function recordReading(input: NewReading): Promise<string> {
   const { logDay, readAt, ...rest } = input;
-  const values = { ...rest, ...(readAt ? { readAt } : {}) };
+  // A reset keeps what it replaced, which a later correction would otherwise rewrite.
+  const before = rest.source === "reset" ? await lastReading(rest.deviceId, rest.companyId) : null;
+  const values = { ...rest, setFrom: before?.pages ?? null, ...(readAt ? { readAt } : {}) };
   if (logDay) {
     // Left to the unique index, so two people typing at once cannot both be the day's.
     const [first] = await db
@@ -114,6 +117,7 @@ function selectReadings() {
       pages: deviceMeterReadings.pages,
       readAt: deviceMeterReadings.readAt,
       source: deviceMeterReadings.source,
+      setFrom: deviceMeterReadings.setFrom,
       placementId: deviceMeterReadings.placementId,
       note: deviceMeterReadings.note,
       readBy: deviceMeterReadings.readBy,

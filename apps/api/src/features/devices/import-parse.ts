@@ -18,6 +18,7 @@ export const DEVICE_IMPORT_COLUMNS = [
   "name",
   "identifier",
   "assetTag",
+  "model",
   "type",
   "site",
   "asset",
@@ -30,6 +31,7 @@ export const DEVICE_IMPORT_HEADERS: Record<DeviceImportColumn, string> = {
   name: "Name",
   identifier: "Identifier",
   assetTag: "Asset tag",
+  model: "Model",
   type: "Type",
   site: "Site",
   asset: "Lives at (asset)",
@@ -43,6 +45,7 @@ export interface ParsedDeviceRow {
   name: string;
   identifier: string | null;
   assetTag: string | null;
+  model: string | null;
   type: string | null;
   site: string | null;
   asset: string | null;
@@ -155,6 +158,7 @@ function fromGrid(grid: (string | null)[][]): ParseResult {
       name,
       identifier: value("identifier"),
       assetTag: value("assetTag"),
+      model: value("model"),
       type: value("type"),
       site: value("site"),
       asset: value("asset"),
@@ -209,6 +213,7 @@ export async function buildTemplate(): Promise<Buffer> {
     "Vibration sensor 12",
     "SN-99213",
     "AT-0042",
+    "VS-200",
     "Sensor",
     "Plant A",
     "Line 3",
@@ -229,6 +234,7 @@ export interface DeviceExportRow {
   name: string;
   identifier: string | null;
   assetTag: string | null;
+  model: string | null;
   type: string | null;
   site: string | null;
   asset: string | null;
@@ -240,6 +246,6 @@ export async function buildExport(rows: DeviceExportRow[]): Promise<Buffer> {
   return buildWorkbook(
     "Devices",
     DEVICE_IMPORT_COLUMNS.map((c) => DEVICE_IMPORT_HEADERS[c]),
-    rows.map((r) => [r.name, r.identifier, r.assetTag, r.type, r.site, r.asset, r.status]),
+    rows.map((r) => [r.name, r.identifier, r.assetTag, r.model, r.type, r.site, r.asset, r.status]),
   );
 }

@@ -1,7 +1,7 @@
 // Author: Brijesh Dave <https://github.com/brijeshdave>
 // The daily sheet end to end: what is refused, who may change what, and that the
 // graphs, the reports and the cartridge module all see one series.
-import { type DailyLogSettings, PARTS_MODULE, addDays } from "@reportly/shared";
+import { type DailyLogSettings, PARTS_MODULE, addDays, printsByDay } from "@reportly/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -111,6 +111,8 @@ const save = (
   day: string,
   ...entries: { deviceId: string; pages: number; reset?: boolean }[]
 ) => as(cookie, "PUT", `/print-log/sheet/${day}`, { entries });
+const filterOn = (field: string, value: string) =>
+  encodeURIComponent(JSON.stringify([{ field, op: "contains", value }]));
 const ago = (days: number) => addDays(today, -days);
 
 describe("print log", () => {
@@ -170,6 +172,86 @@ describe("print log", () => {
     expect(await mine()).toMatchObject({ pages: 110, editable: false, editableUntil: null });
     expect(await mine(admin)).toMatchObject({ editable: true, editableUntil: null });
     expect((await save(admin, today, { deviceId: laser, pages: 111 })).statusCode).toBe(200);
+  });
+
+  it("sets a counter to any number, counts from it, and keeps what it was", async () => {
+    await as(admin, "PATCH", `/devices/${laser}`, { model: "HP LaserJet M1005" });
+    const set = (cookie: string, pages: number, note?: string) =>
+      as(cookie, "POST", `/print-log/printers/${laser}/counter`, { pages, note });
+    const row = (res: { json: () => { rows: { deviceId: string }[] } }) =>
+      res.json().rows.find((r) => r.deviceId === laser);
+    await save(admin, ago(1), { deviceId: laser, pages: 114_381 });
+    await save(admin, today, { deviceId: laser, pages: 114_400 });
+    expect((await set(recorder, 2000)).statusCode).toBe(403);
+
+    // Lower, then higher, and both after the day had its own counter.
+    const lower = await set(admin, 2000, "Wrong line read");
+    expect(lower.statusCode, lower.body).toBe(200);
+    expect(row(lower)).toMatchObject({
+      model: "HP LaserJet M1005",
+      reading: { pages: 114_400 },
+      counterSet: { from: 114_400, to: 2000, note: "Wrong line read" },
+    });
+    expect(row(await set(admin, 50_000))).toMatchObject({
+      counterSet: { from: 2000, to: 50_000 },
+    });
+
+    // The steps to 2,000 and 50,000 are pages nobody printed.
+    const run = async (source: string) =>
+      (
+        await as(admin, "POST", "/reports/run", {
+          definition: { source, range: "this_month", grouping: "none", filters: {} },
+        })
+      ).json();
+    const entries = JSON.stringify(await run("print_log_entries"));
+    expect(entries).toContain("Counter set from 114,400 to 2,000");
+    expect(entries).toContain("Counter set from 2,000 to 50,000");
+    const series = [
+      ...(await db
+        .select()
+        .from(deviceMeterReadings)
+        .where(eq(deviceMeterReadings.deviceId, laser))),
+    ].sort((a, b) => +a.createdAt - +b.createdAt);
+    const days = printsByDay([
+      ...series,
+      { pages: 50_030, source: "daily", logDay: addDays(today, 1) },
+    ]);
+    expect(days.map((d) => d.pages)).toEqual([null, 19, 30]);
+
+    const device = await as(admin, "GET", `/devices?filters=${filterOn("model", "M1005")}`);
+    expect(device.json().data.map((d: { id: string }) => d.id)).toEqual([laser]);
+  });
+
+  it("makes the setting the day's counter when the day has none", async () => {
+    const res = await as(admin, "POST", `/print-log/printers/${label}/counter`, { pages: 700 });
+    const row = res.json().rows.find((r: { deviceId: string }) => r.deviceId === label);
+    expect(row).toMatchObject({ reading: { pages: 700 }, counterSet: { from: null, to: 700 } });
+    const gone = await as(admin, "POST", `/print-log/printers/${COMPANY}/counter`, { pages: 1 });
+    expect(gone.statusCode).toBe(404);
+  });
+
+  it("stops counting a cartridge that was in when the counter was set", async () => {
+    const [model] = await db
+      .insert(partModels)
+      .values({ companyId: COMPANY, name: "88A" })
+      .returning();
+    const [part] = await db
+      .insert(parts)
+      .values({ companyId: COMPANY, partModelId: model!.id, identifier: "C-1" })
+      .returning();
+    await save(admin, today, { deviceId: laser, pages: 1000 });
+    const [tour] = await db
+      .insert(partPlacements)
+      .values({ companyId: COMPANY, partId: part!.id, deviceId: laser, meterStart: 1000 })
+      .returning();
+    const start = async () =>
+      (await db.select().from(partPlacements).where(eq(partPlacements.id, tour!.id)))[0]!
+        .meterStart;
+    const url = `/print-log/printers/${laser}/counter`;
+    await as(admin, "POST", url, { pages: 1000 });
+    expect(await start()).toBe(1000);
+    await as(admin, "POST", url, { pages: 60_000 });
+    expect(await start()).toBeNull();
   });
 
   it("takes the time from the setup, from not at all to the rest of the day", async () => {

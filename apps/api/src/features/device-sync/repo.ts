@@ -138,6 +138,7 @@ export async function devicesToPlan(companyId: string): Promise<PlanDevice[]> {
       name: devices.name,
       identifier: devices.identifier,
       assetTag: devices.assetTag,
+      model: devices.model,
       typeId: devices.typeId,
       locationId: devices.locationId,
       departmentId: devices.departmentId,

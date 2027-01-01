@@ -351,6 +351,7 @@ function serializeReading(row: meterRepo.MeterReading): MeterReading {
     pages: row.pages,
     readAt: row.readAt.toISOString(),
     source: row.source,
+    setFrom: row.setFrom,
     placementId: row.placementId,
     note: row.note,
     readBy: row.readBy,

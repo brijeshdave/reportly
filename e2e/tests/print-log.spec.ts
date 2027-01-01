@@ -28,6 +28,7 @@ test("a printer's daily counters become pages", async ({ page }) => {
   const name = unique("PRI");
   await page.goto("/devices/new");
   await page.getByLabel(/^Name/).fill(name);
+  await page.getByLabel("Model").fill("HP LaserJet M1005");
   await page.getByRole("button", { name: /^(Create|Save|Add)/ }).click();
   await expect(page).toHaveURL(/\/devices\/[0-9a-f-]{36}\/edit/);
 
@@ -59,12 +60,30 @@ test("a printer's daily counters become pages", async ({ page }) => {
   await expect(page.getByText("250", { exact: true })).toBeVisible();
   await page.screenshot({ path: "test-results/print-log-sheet.png", fullPage: true });
 
+  // Narrowed to this one by the filters, then set to what its display really says.
+  await page.getByLabel("Search printers").fill(name);
+  await expect(page.getByText(/^1 of 1 read/)).toBeVisible();
+  await expect(page.getByRole("tabpanel").getByText(/HP LaserJet M1005/)).toBeVisible();
+  await page.getByRole("button", { name: "Filters" }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Filters" }).getByText("Model", { exact: true }),
+  ).toBeVisible();
+  await page.screenshot({ path: "test-results/print-log-filters.png", fullPage: true });
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: `Set the counter of ${name}` }).click();
+  await page.getByLabel(/Counter now/).fill("300");
+  await page.getByLabel("Reason").fill("Wrong line read");
+  await page.screenshot({ path: "test-results/print-log-set.png", fullPage: true });
+  await page.getByRole("button", { name: "Set counter", exact: true }).click();
+  await expect(page.getByText(/Counter set from 1,250 to 300 by/)).toBeVisible();
+  await page.screenshot({ path: "test-results/print-log-was-set.png", fullPage: true });
+
   // The device's own page knows it has been read, and does not ask again.
   await page.goto("/devices");
   await page.getByRole("link", { name }).first().click();
-  await expect(page.getByText(/Read today: 1,250/)).toBeVisible();
+  await expect(page.getByText(/Read today: 300/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Record another" })).toBeVisible();
-  await page.getByText(/Read today: 1,250/).scrollIntoViewIfNeeded();
+  await page.getByText(/Read today: 300/).scrollIntoViewIfNeeded();
   await page.screenshot({ path: "test-results/print-log-device.png", fullPage: true });
   await page.goto("/print-log");
 

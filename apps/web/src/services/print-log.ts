@@ -7,6 +7,7 @@ import type {
   PrintSummary,
   SavePrintLogSettings,
   SavePrintSheet,
+  SetCounter,
 } from "@reportly/shared";
 
 import { http } from "@/services/http.js";
@@ -15,6 +16,8 @@ export const fetchPrintSheet = (day?: string) =>
   http.get<PrintSheet>("/print-log/sheet", { query: { day } });
 export const savePrintSheet = (day: string, input: SavePrintSheet) =>
   http.put<PrintSheet>(`/print-log/sheet/${day}`, input);
+export const setPrinterCounter = (deviceId: string, input: SetCounter) =>
+  http.post<PrintSheet>(`/print-log/printers/${deviceId}/counter`, input);
 export const removePrintReading = (id: string) => http.delete<null>(`/print-log/readings/${id}`);
 
 export const fetchLoggedPrinters = () => http.get<LoggedPrinter[]>("/print-log/printers");

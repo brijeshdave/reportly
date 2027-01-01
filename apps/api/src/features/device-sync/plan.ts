@@ -23,6 +23,7 @@ export interface PlanDevice {
   name: string;
   identifier: string | null;
   assetTag: string | null;
+  model: string | null;
   typeId: string | null;
   locationId: string | null;
   departmentId: string | null;

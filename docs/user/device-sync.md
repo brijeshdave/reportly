@@ -44,7 +44,7 @@ left out too until you choose it.
 Printers carry cartridges and counters, so a sync treats them with more care.
 
 - **Leave out** a category and every device in it stays exactly as it is.
-- **Only update** suits printers. The sync can change a device's name, asset ID, serial, site
+- **Only update** suits printers. The sync can change a device's name, asset ID, serial, model, site
   and department. It never adds or removes one, changes its type, or makes it inactive.
 - **A device with cartridges, counters or a place on the print log** is always treated this
   way, whether or not its category is chosen.

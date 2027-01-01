@@ -49,6 +49,30 @@ Under each printer you can see who typed the counter and when, and who corrected
 If one counter is refused, nothing is saved and the message is under the printer it is
 about. The other numbers stay as you typed them.
 
+## Finding a printer
+
+Under each name are its model, type, asset ID, site and department. Type in **Search
+printers**, or press **Filters** to narrow the list by printer, asset ID, serial, model, type,
+site, department, who entered it, and whether it is still to be read. Numbers you have typed
+are kept when you change a filter, and **Save** saves those out of sight too.
+
+The model comes from the device's own page, or from [Snipe-IT](device-sync.md).
+
+## Setting a counter
+
+Use **Set counter**, under a printer's name on today's sheet, when Reportly's number is not
+the printer's: when you start, or after a wrong reading. Type what the display shows and, if
+you like, a reason.
+
+- Any number is accepted, higher or lower, even when today's counter is locked.
+- Pages are counted from the new number. The step to it is never counted as pages.
+- What it was, what it became, who set it and when are kept. They show under the printer that
+  day, on the device's page and in the report **Every entry, who and when**.
+- A cartridge in the printer at that moment shows its pages as not known, because it was
+  counted from the old number. Set counters before installing cartridges where you can.
+
+Only people with `device-meter:reset`, such as a Print log admin, see the button.
+
 ## Missed days
 
 You can fill in a day up to seven days back. If nobody can tell what the counter said,
@@ -99,13 +123,13 @@ A counter a cartridge's page count rests on cannot be removed, only corrected.
 
 ## Who can do what
 
-| Permission           | Allows                                         |
-| -------------------- | ---------------------------------------------- |
-| `print-log:view`     | See the sheet and the graphs                   |
-| `print-log:log`      | Fill in the sheet, and be reminded             |
-| `print-log:correct`  | Change or remove any reading, on any day       |
-| `print-log:manage`   | Choose the printers, the days and the reminder |
-| `device-meter:reset` | Say that a counter was reset, on any screen    |
+| Permission           | Allows                                            |
+| -------------------- | ------------------------------------------------- |
+| `print-log:view`     | See the sheet and the graphs                      |
+| `print-log:log`      | Fill in the sheet, and be reminded                |
+| `print-log:correct`  | Change or remove any reading, on any day          |
+| `print-log:manage`   | Choose the printers, the days and the reminder    |
+| `device-meter:reset` | Set a counter, or say it was reset, on any screen |
 
 **Print log viewer**, **editor** and **admin** are ready-made roles. **Print log reports
 viewer** opens the nine reports.

@@ -31,6 +31,7 @@ interface DeviceForm {
   name: string;
   identifier: string;
   assetTag: string;
+  model: string;
   typeId: string;
   locationId: string;
   assetId: string;
@@ -81,6 +82,7 @@ function Editor({ mode, device }: { mode: DeviceEditorMode; device?: Device }) {
       name: device?.name ?? "",
       identifier: device?.identifier ?? "",
       assetTag: device?.assetTag ?? "",
+      model: device?.model ?? "",
       typeId: device?.typeId ?? "",
       locationId: device?.locationId ?? "",
       assetId: device?.assetId ?? "",
@@ -92,6 +94,7 @@ function Editor({ mode, device }: { mode: DeviceEditorMode; device?: Device }) {
       status: v.active ? "active" : "inactive",
       ...(v.identifier.trim() ? { identifier: v.identifier.trim() } : {}),
       ...(v.assetTag.trim() ? { assetTag: v.assetTag.trim() } : {}),
+      ...(v.model.trim() ? { model: v.model.trim() } : {}),
       ...(v.typeId ? { typeId: v.typeId } : {}),
       ...(v.assetId ? { assetId: v.assetId } : {}),
       ...(v.departmentId ? { departmentId: v.departmentId } : {}),
@@ -105,6 +108,7 @@ function Editor({ mode, device }: { mode: DeviceEditorMode; device?: Device }) {
             // alone, so clearing any of these would not stick.
             identifier: input.identifier ?? null,
             assetTag: input.assetTag ?? null,
+            model: input.model ?? null,
             typeId: input.typeId ?? null,
             assetId: input.assetId ?? null,
             departmentId: input.departmentId ?? null,
@@ -209,6 +213,17 @@ function Editor({ mode, device }: { mode: DeviceEditorMode; device?: Device }) {
                 {...form.register("identifier")}
                 disabled={form.submitting}
                 placeholder="e.g. RA-77"
+              />
+            )}
+          </Field>
+
+          <Field label="Model" error={form.errorFor("model")}>
+            {(props) => (
+              <Input
+                {...props}
+                {...form.register("model")}
+                disabled={form.submitting}
+                placeholder="e.g. HP LaserJet M1005"
               />
             )}
           </Field>

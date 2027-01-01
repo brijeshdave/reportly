@@ -10,6 +10,7 @@ import {
   printSheetSchema,
   printSummarySchema,
   savePrintSheetSchema,
+  setCounterSchema,
 } from "@reportly/shared";
 import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
@@ -150,6 +151,33 @@ export async function printLogRoutes(fastify: FastifyInstance): Promise<void> {
         details: request.params,
       });
       return reply.status(204).send(null);
+    },
+  );
+
+  app.post(
+    "/print-log/printers/:deviceId/counter",
+    {
+      preHandler: guard(PERMISSIONS.DEVICE_METER_RESET),
+      schema: {
+        tags,
+        summary: "Set a printer's counter to what its display says now",
+        description:
+          "Any number is accepted, higher or lower than the last. Pages are counted from it, " +
+          "and the step to it is not pages. What it said before is kept with it.",
+        params: z.object({ deviceId: z.guid() }),
+        body: setCounterSchema,
+        response: { 200: printSheetSchema },
+      },
+    },
+    async (request) => {
+      const companyId = await printLog.requirePrintLog(request.ctx!);
+      const { deviceId } = request.params;
+      const set = await printLog.setCounter(request.ctx!, companyId, deviceId, request.body);
+      await recordAudit(request, request.ctx!, {
+        action: "print-log.set-counter",
+        details: { deviceId, ...set, note: request.body.note },
+      });
+      return printLog.sheet(request.ctx!, companyId, undefined);
     },
   );
 

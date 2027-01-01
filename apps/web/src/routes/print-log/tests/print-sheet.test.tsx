@@ -7,12 +7,13 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 import { PrintSheetTab } from "@/routes/print-log/print-sheet.js";
 import { ApiError } from "@/services/http.js";
-import { fetchPrintSheet, savePrintSheet } from "@/services/print-log.js";
+import { fetchPrintSheet, savePrintSheet, setPrinterCounter } from "@/services/print-log.js";
 
 vi.mock("@/services/print-log.js", () => ({
   fetchPrintSheet: vi.fn(),
   savePrintSheet: vi.fn(),
   removePrintReading: vi.fn(),
+  setPrinterCounter: vi.fn(),
 }));
 vi.mock("@/components/can.js", () => ({ usePermission: () => true }));
 
@@ -20,6 +21,9 @@ const row = (deviceId: string, name: string, previous: PrintSheet["rows"][0]["pr
   deviceId,
   name,
   assetTag: null,
+  identifier: null,
+  model: name === "Laser" ? "M1005" : null,
+  counterSet: null,
   typeName: null,
   locationName: null,
   departmentName: null,
@@ -111,4 +115,32 @@ it("says until when a counter can be changed, and that another is locked", async
   expect(screen.getByText("Locked")).toBeInTheDocument();
   expect(screen.getByLabelText("Counter for Laser")).toBeEnabled();
   expect(screen.getByLabelText("Counter for Label")).toBeDisabled();
+});
+
+it("narrows the list by model, and saves what was typed out of sight", async () => {
+  await type("Label", "40");
+  expect(screen.getByText("M1005")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Filters" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Model/ }));
+  fireEvent.click(screen.getByRole("option", { name: "M1005" }));
+  fireEvent.click(screen.getByRole("button", { name: "Apply filters" }));
+  expect(screen.queryByLabelText("Counter for Label")).toBeNull();
+  expect(screen.getByLabelText("Counter for Laser")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Save 1 counter" }));
+  await waitFor(() =>
+    expect(savePrintSheet).toHaveBeenCalledWith("2026-12-23", {
+      entries: [{ deviceId: "b", pages: 40, reset: false, note: null }],
+    }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Remove the Model filter" }));
+  expect(screen.getByLabelText("Counter for Label")).toBeTruthy();
+});
+
+it("sets a counter lower than the last without asking anything else", async () => {
+  fireEvent.click(await screen.findByRole("button", { name: "Set the counter of Laser" }));
+  fireEvent.change(screen.getByLabelText(/Counter now/), { target: { value: "12" } });
+  fireEvent.click(screen.getByRole("button", { name: "Set counter" }));
+  await waitFor(() =>
+    expect(setPrinterCounter).toHaveBeenCalledWith("a", { pages: 12, note: null }),
+  );
 });

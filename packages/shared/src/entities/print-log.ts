@@ -65,6 +65,8 @@ const placeSchema = {
   deviceId: z.string(),
   name: z.string(),
   assetTag: z.string().nullable(),
+  identifier: z.string().nullable(),
+  model: z.string().nullable(),
   typeName: z.string().nullable(),
   locationName: z.string().nullable(),
   departmentName: z.string().nullable(),
@@ -87,6 +89,16 @@ export const addPrintersSchema = z
 
 export const printSheetRowSchema = z.object({
   ...placeSchema,
+  /** The last time the counter was set by hand on this day, rather than read. */
+  counterSet: z
+    .object({
+      from: z.number().int().nullable(),
+      to: z.number().int(),
+      byName: z.string().nullable(),
+      at: z.string(),
+      note: z.string().nullable(),
+    })
+    .nullable(),
   /** The counter before this day, from whatever last read it. */
   previous: z.object({ pages: z.number().int(), day: logDaySchema }).nullable(),
   reading: z
@@ -119,6 +131,17 @@ export const printSheetSchema = z.object({
   rows: z.array(printSheetRowSchema),
 });
 export type PrintSheet = z.infer<typeof printSheetSchema>;
+
+/** Make a printer's counter say what its display says, higher or lower than before. */
+export const setCounterSchema = z.object({
+  pages: z
+    .number({ message: "Type the counter." })
+    .int("Whole pages only.")
+    .min(0, "Zero or more.")
+    .max(100_000_000, "That is more than any counter holds."),
+  note: z.string().trim().max(500).nullable().default(null),
+});
+export type SetCounter = z.input<typeof setCounterSchema>;
 
 export const savePrintSheetSchema = z.object({
   entries: z

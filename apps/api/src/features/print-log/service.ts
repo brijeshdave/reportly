@@ -103,6 +103,11 @@ export async function sheet(
   const around = await repo.neighbours(ids, day, await momentFor(companyId, day, today));
   const timeZone = await timezoneFor(companyId);
   const may = await rights(ctx, companyId, day, today);
+  const sets = new Map(
+    (await repo.resetsBetween(ids, startOfDayIn(day, timeZone), endOfDayIn(day, timeZone))).map(
+      (r) => [r.deviceId, r],
+    ),
+  );
   return {
     day,
     today,
@@ -110,8 +115,18 @@ export async function sheet(
     rows: list.map((printer) => {
       const reading = readings.get(printer.deviceId);
       const before = around.get(printer.deviceId)?.before;
+      const set = sets.get(printer.deviceId);
       return {
         ...printer,
+        counterSet: set
+          ? {
+              from: set.setFrom,
+              to: set.pages,
+              byName: set.readByName,
+              at: set.createdAt.toISOString(),
+              note: set.note,
+            }
+          : null,
         previous: before
           ? { pages: before.pages, day: before.logDay ?? civilDay(before.readAt, timeZone) }
           : null,
@@ -206,10 +221,39 @@ export async function saveSheet(
       deviceId: e.deviceId,
       pages: e.pages,
       source: e.reset ? "reset" : "daily",
+      setFrom: e.reset ? (around.get(e.deviceId)?.before?.pages ?? null) : null,
       note: e.note || null,
     })),
   );
   return sheet(ctx, companyId, day);
+}
+
+/**
+ * Make a printer's counter say what its display says now.
+ *
+ * Never refused for being lower or higher, unlike a reading: this is how a counter that
+ * is wrong here is put right. Pages are counted from the new number.
+ */
+export async function setCounter(
+  ctx: AuthContext,
+  companyId: string,
+  deviceId: string,
+  input: { pages: number; note: string | null },
+): Promise<{ printer: string; from: number | null; to: number }> {
+  const printer = (await repo.listPrinters(ctx, companyId)).find((p) => p.deviceId === deviceId);
+  if (!printer) {
+    throw new AppError(404, ERROR_CODES.NOT_FOUND, "That printer is not being logged");
+  }
+  const day = await todayFor(companyId);
+  const from = await repo.setCounter(
+    companyId,
+    ctx.userId,
+    deviceId,
+    day,
+    input.pages,
+    input.note || null,
+  );
+  return { printer: printer.name, from, to: input.pages };
 }
 
 /** Take a day's reading away. Returns what it was, for the audit log. */

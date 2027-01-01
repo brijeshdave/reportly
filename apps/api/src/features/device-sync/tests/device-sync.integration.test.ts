@@ -130,6 +130,17 @@ async function finishJobs() {
 }
 
 describe("device sync", () => {
+  it("fills the model, even from a setup saved before there was one", async () => {
+    await inject("POST", "/devices", { name: "P", assetTag: "T-1" });
+    const { model: _model, ...older } = DEFAULT_SYNC_MAP;
+    expect((await inject("PUT", "/device-sync", settings({ fieldMap: older }))).statusCode).toBe(
+      200,
+    );
+    assets = [hardware(1, "T-1", "P", { model: { id: 1, name: "HP LaserJet M1005" } })];
+    await apply((await preview()).id);
+    expect((await byTag("T-1"))?.model).toBe("HP LaserJet M1005");
+  });
+
   it("is not there for a company that has it off", async () => {
     await inject("PUT", `/companies/${COMPANY}/features/deviceSync`, { enabled: false });
     expect((await inject("GET", "/device-sync")).statusCode).toBe(404);

@@ -24,6 +24,7 @@ export interface DeviceRowRaw {
   name: string;
   identifier: string | null;
   assetTag: string | null;
+  model: string | null;
   typeId: string | null;
   typeName: string | null;
   assetId: string | null;
@@ -43,6 +44,7 @@ const cols = {
   name: devices.name,
   identifier: devices.identifier,
   assetTag: devices.assetTag,
+  model: devices.model,
   typeId: devices.typeId,
   typeName: deviceTypes.name,
   assetId: devices.assetId,
@@ -70,7 +72,7 @@ const listConfig: ListConfig = {
   search: {
     // Everything a picker shows beside a device's name, so what is seen can be typed.
     // Looked up rather than joined: the count reads the devices table alone.
-    search: sql`concat_ws(' ', ${devices.name}, ${devices.assetTag}, ${devices.identifier},
+    search: sql`concat_ws(' ', ${devices.name}, ${devices.assetTag}, ${devices.identifier}, ${devices.model},
       (SELECT t.name FROM device_types t WHERE t.id = ${devices.typeId}),
       (SELECT l.name FROM locations l WHERE l.id = ${devices.locationId}),
       (SELECT d.name FROM departments d WHERE d.id = ${devices.departmentId}))`,
@@ -81,6 +83,7 @@ const listConfig: ListConfig = {
     name: devices.name,
     identifier: devices.identifier,
     assetTag: devices.assetTag,
+    model: devices.model,
     status: devices.status,
     createdAt: devices.createdAt,
     // Filterable so a picker can ask for "the devices at this asset" rather than
@@ -148,6 +151,7 @@ export interface NewDevice {
   name: string;
   identifier: string | null;
   assetTag: string | null;
+  model: string | null;
   typeId: string | null;
   assetId: string | null;
   departmentId: string | null;

@@ -155,6 +155,11 @@ export function MeterPanel({ deviceId }: { deviceId: string }) {
                 {reading.readByName ? (
                   <span className="text-muted-foreground">· {reading.readByName}</span>
                 ) : null}
+                {reading.setFrom !== null ? (
+                  <span className="w-full text-xs text-muted-foreground">
+                    Set from {reading.setFrom.toLocaleString()} to {reading.pages.toLocaleString()}
+                  </span>
+                ) : null}
                 {reading.correctedAt ? (
                   <span className="w-full text-xs text-muted-foreground">
                     Corrected by {reading.correctedByName ?? "somebody"},{" "}

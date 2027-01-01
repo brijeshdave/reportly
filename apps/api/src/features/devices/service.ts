@@ -44,6 +44,7 @@ function serialize(row: DeviceRowRaw): Device {
     name: row.name,
     identifier: row.identifier,
     assetTag: row.assetTag,
+    model: row.model,
     typeId: row.typeId,
     typeName: row.typeName,
     assetId: row.assetId,
@@ -138,6 +139,7 @@ export async function createDevice(
     name: input.name,
     identifier: input.identifier?.trim() || null,
     assetTag: input.assetTag?.trim() || null,
+    model: input.model?.trim() || null,
     typeId: input.typeId ?? null,
     assetId: input.assetId ?? null,
     departmentId: input.departmentId ?? null,
@@ -171,6 +173,7 @@ export async function updateDevice(
   if (input.name !== undefined) fields.name = input.name;
   if (input.identifier !== undefined) fields.identifier = input.identifier?.trim() || null;
   if (input.assetTag !== undefined) fields.assetTag = input.assetTag?.trim() || null;
+  if (input.model !== undefined) fields.model = input.model?.trim() || null;
   if (input.typeId !== undefined) fields.typeId = input.typeId;
   if (input.assetId !== undefined) fields.assetId = input.assetId;
   if (input.departmentId !== undefined) fields.departmentId = input.departmentId;
@@ -214,6 +217,7 @@ export async function exportDevices(
     name: r.name,
     identifier: r.identifier,
     assetTag: r.assetTag,
+    model: r.model,
     type: r.typeName,
     site: r.locationName,
     asset: r.assetName,
@@ -336,6 +340,7 @@ export async function importDevices(
       name: row.name,
       identifier: row.identifier,
       assetTag: row.assetTag,
+      model: row.model,
       typeId,
       assetId: assetId ?? null,
       departmentId,

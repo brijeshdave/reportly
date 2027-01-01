@@ -4,7 +4,21 @@
 // Readings live in `device_meter_readings` with everything else that ever read the
 // counter, so a cartridge swap and a daily round can never disagree about it.
 import type { AuthContext, CounterPoint } from "@reportly/shared";
-import { type SQL, and, asc, eq, gte, inArray, lt, ne, or, sql } from "drizzle-orm";
+import {
+  type SQL,
+  and,
+  asc,
+  eq,
+  gte,
+  inArray,
+  lt,
+  ne,
+  or,
+  sql,
+  desc,
+  isNull,
+  lte,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import { db } from "@/core/db/index.js";
@@ -29,6 +43,8 @@ export interface PrinterRow {
   deviceId: string;
   name: string;
   assetTag: string | null;
+  identifier: string | null;
+  model: string | null;
   typeName: string | null;
   locationId: string | null;
   locationName: string | null;
@@ -40,6 +56,8 @@ const place = {
   deviceId: devices.id,
   name: devices.name,
   assetTag: devices.assetTag,
+  identifier: devices.identifier,
+  model: devices.model,
   typeName: deviceTypes.name,
   locationId: devices.locationId,
   locationName: locations.name,
@@ -111,6 +129,7 @@ export interface ReadingRow {
   deviceId: string;
   pages: number;
   source: string;
+  setFrom: number | null;
   logDay: string | null;
   readAt: Date;
   note: string | null;
@@ -126,6 +145,7 @@ const readingColumns = {
   deviceId: deviceMeterReadings.deviceId,
   pages: deviceMeterReadings.pages,
   source: deviceMeterReadings.source,
+  setFrom: deviceMeterReadings.setFrom,
   logDay: deviceMeterReadings.logDay,
   readAt: deviceMeterReadings.readAt,
   note: deviceMeterReadings.note,
@@ -195,6 +215,7 @@ export interface SaveReading {
   deviceId: string;
   pages: number;
   source: "daily" | "reset";
+  setFrom: number | null;
   note: string | null;
 }
 
@@ -219,6 +240,7 @@ export async function saveReadings(
           // One typed at a cartridge change is still that after its number is put right.
           source: sql`CASE WHEN excluded.source = 'reset' OR device_meter_readings.source = 'reset'
             THEN excluded.source ELSE device_meter_readings.source END`,
+          setFrom: sql`excluded.set_from`,
           note: sql`excluded.note`,
           correctedBy: userId,
           correctedAt: new Date(),
@@ -235,6 +257,79 @@ export async function saveReadings(
       tx,
       written.map((w) => w.id),
     );
+  });
+}
+
+/** The last time each counter was set rather than read, between two moments. */
+export async function resetsBetween(
+  deviceIds: string[],
+  from: Date,
+  to: Date,
+): Promise<ReadingRow[]> {
+  if (deviceIds.length === 0) return [];
+  return db
+    .selectDistinctOn([deviceMeterReadings.deviceId], readingColumns)
+    .from(deviceMeterReadings)
+    .leftJoin(users, eq(users.id, deviceMeterReadings.readBy))
+    .leftJoin(corrector, eq(corrector.id, deviceMeterReadings.correctedBy))
+    .where(
+      and(
+        inArray(deviceMeterReadings.deviceId, deviceIds),
+        eq(deviceMeterReadings.source, "reset"),
+        gte(deviceMeterReadings.readAt, from),
+        lte(deviceMeterReadings.readAt, to),
+      ),
+    )
+    .orderBy(
+      deviceMeterReadings.deviceId,
+      desc(deviceMeterReadings.readAt),
+      desc(deviceMeterReadings.createdAt),
+    );
+}
+
+/**
+ * Start a printer's counter again from the number given, and return what it said before.
+ *
+ * It is the day's entry if the day has none. Otherwise it stands beside it, so what was
+ * read that morning is still there to see.
+ */
+export async function setCounter(
+  companyId: string,
+  userId: string,
+  deviceId: string,
+  day: string,
+  pages: number,
+  note: string | null,
+): Promise<number | null> {
+  return db.transaction(async (tx) => {
+    // One at a time for a printer, so two people setting it do not both say "from" the same.
+    await tx.select({ id: devices.id }).from(devices).where(eq(devices.id, deviceId)).for("update");
+    const [last] = await tx
+      .select({ pages: deviceMeterReadings.pages })
+      .from(deviceMeterReadings)
+      .where(eq(deviceMeterReadings.deviceId, deviceId))
+      .orderBy(desc(deviceMeterReadings.readAt), desc(deviceMeterReadings.createdAt))
+      .limit(1);
+    const from = last?.pages ?? null;
+    const values = {
+      ...{ companyId, deviceId, pages, note, readBy: userId, readAt: new Date() },
+      ...{ source: "reset", setFrom: from },
+    };
+    const [first] = await tx
+      .insert(deviceMeterReadings)
+      .values({ ...values, logDay: day })
+      .onConflictDoNothing()
+      .returning({ id: deviceMeterReadings.id });
+    if (!first) await tx.insert(deviceMeterReadings).values(values);
+    // A cartridge in the printer now was counted from the old number. Its end would be
+    // from the new one, and the difference between them is not pages.
+    if (from !== null && from !== pages) {
+      await tx
+        .update(partPlacements)
+        .set({ meterStart: null, startReadingId: null, updatedAt: new Date() })
+        .where(and(eq(partPlacements.deviceId, deviceId), isNull(partPlacements.removedAt)));
+    }
+    return from;
   });
 }
 
@@ -323,10 +418,10 @@ export async function seriesBetween(
 
   const byDevice = new Map<string, Series>();
   for (const row of rows) {
-    const { deviceId, name, assetTag, typeName } = row;
+    const { deviceId, name, assetTag, identifier, model, typeName } = row;
     const { locationId, locationName, departmentId, departmentName } = row;
     const series = byDevice.get(deviceId) ?? {
-      ...{ deviceId, name, assetTag, typeName },
+      ...{ deviceId, name, assetTag, identifier, model, typeName },
       ...{ locationId, locationName, departmentId, departmentName },
       points: [],
     };

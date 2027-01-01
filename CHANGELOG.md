@@ -19,6 +19,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   one at a time and in the background. Names that differ are matched on their own tab, types can be created
   from categories, and devices Snipe-IT lacks can be removed. Off until a superadmin switches it on.
 
+- **A model on every device**, filled from Snipe-IT, and in the import, export, search and filters.
+- **Print log: filters and Set counter.** The daily sheet shows each printer's model and has the
+  same filters as other lists. **Set counter** makes a counter say what the display says, higher
+  or lower, and keeps what it was, who set it and why.
 - **Maintenance mode.** Close the app to everybody but superadmins and people with the new
   Maintenance mode access role, with a message, an expected end and a 5-minute countdown. Others can
   sign in and see why. Restoring a database starts it at once, and it stays on until a

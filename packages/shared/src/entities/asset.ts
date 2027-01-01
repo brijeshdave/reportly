@@ -115,6 +115,8 @@ export const deviceSchema = z
     /** The organisation's own asset ID. Unique within the company, so it can be
      *  used to look the device up — distinct from `identifier`, which is a note. */
     assetTag: z.string().nullable(),
+    /** The maker's model, such as "HP LaserJet M1005". */
+    model: z.string().nullable(),
     typeId: uuidSchema.nullable(),
     typeName: z.string().nullable(),
     /** Where it lives, for roll-up (an asset), and which department owns it. */
@@ -137,6 +139,7 @@ export const createDeviceSchema = z.object({
   name: nameSchema,
   identifier: identifierSchema.optional(),
   assetTag: identifierSchema.optional(),
+  model: identifierSchema.optional(),
   typeId: uuidSchema.nullable().optional(),
   assetId: uuidSchema.nullable().optional(),
   departmentId: uuidSchema.nullable().optional(),
@@ -149,6 +152,7 @@ export const updateDeviceSchema = z.object({
   name: nameSchema.optional(),
   identifier: identifierSchema.nullable().optional(),
   assetTag: identifierSchema.nullable().optional(),
+  model: identifierSchema.nullable().optional(),
   typeId: uuidSchema.nullable().optional(),
   assetId: uuidSchema.nullable().optional(),
   departmentId: uuidSchema.nullable().optional(),
