@@ -83,7 +83,9 @@ const at = (time: Date) => time.toISOString();
 /** An instant yesterday, in the company's own day. */
 const yesterday = (hour: number) => new Date(midnight.getTime() - (24 - hour) * HOUR);
 
-const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+/** One moment for a whole test, or a slow run makes an outage longer between two calls. */
+let started: number;
+const ago = (minutes: number) => new Date(started - minutes * 60_000);
 const raise = (input: object, who = editor) =>
   as(who, "POST", "/isp/requests", { linkId, raisedAt: at(new Date()), ...input });
 const outagesWith = async (...filters: object[]) => {
@@ -107,6 +109,7 @@ const queued = async (type: string) =>
     .filter((data) => data.type === type);
 
 beforeEach(async () => {
+  started = Date.now();
   await resetDb();
   admin = await signIn("admin@reportly.local", await resetSuperadmin());
   await as(admin, "PUT", `/companies/${COMPANY}/features/ispMonitoring`, { enabled: true });

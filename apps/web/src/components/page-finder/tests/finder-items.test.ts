@@ -55,8 +55,9 @@ describe("a new screen has to be in the finder", () => {
       "/profile": "profile/profile-page",
       "/storage-log": "storage-log/storage-log-page",
     };
-    // Settings are found one by one, by their own search.
-    const tabbed = routes.filter((r) => r.tabs && r.path !== "/settings").map((r) => r.path);
+    // Settings are found one by one, by their own search. Reports' tabs only filter its list.
+    const ELSEWHERE = ["/settings", "/reports"];
+    const tabbed = routes.filter((r) => r.tabs && !ELSEWHERE.includes(r.path)).map((r) => r.path);
     expect(tabbed.sort()).toEqual(Object.keys(FILES).sort());
     const missing = Object.entries(FILES).flatMap(([to, file]) => {
       const tabs = [...source[`/src/routes/${file}.tsx`]!.matchAll(/\{ id: "([\w-]+)", label: /g)];
