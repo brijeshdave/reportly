@@ -334,25 +334,18 @@ describe("routines", () => {
     });
 
     // Both occurrences fall in the current month only if today is not the 1st; guard.
-    const sameMonth = new Date(dstr(-1)).getMonth() === now.getMonth();
-    const award = await inject(
-      "POST",
-      `/routines/award?year=${now.getFullYear()}&month=${now.getMonth() + 1}`,
-      boss.cookie,
-    );
+    // Read from the days themselves: this machine's own month can differ from theirs.
+    const sameMonth = dstr(-1).slice(0, 7) === dstr(0).slice(0, 7);
+    const [year, month] = dstr(0).split("-").map(Number);
+    const award = await inject("POST", `/routines/award?year=${year}&month=${month}`, boss.cookie);
     expect(award.statusCode).toBe(200);
     // Today on-time (2) plus yesterday late (1) when both are this month.
     expect(award.json().count).toBe(sameMonth ? 2 : 1);
     expect(award.json().points).toBe(sameMonth ? 3 : 2);
     // Idempotent: a second run awards nothing more.
     expect(
-      (
-        await inject(
-          "POST",
-          `/routines/award?year=${now.getFullYear()}&month=${now.getMonth() + 1}`,
-          boss.cookie,
-        )
-      ).json().count,
+      (await inject("POST", `/routines/award?year=${year}&month=${month}`, boss.cookie)).json()
+        .count,
     ).toBe(0);
 
     // The routine log shows the completions.
