@@ -12,10 +12,13 @@
 //   - each report has its own key, so one does not admit the other.
 //   - the rows are still the reader's own journal scope — a report is never a way
 //     round the reporting line.
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { API_PREFIX, buildApp } from "@/core/app.js";
 import { resetSuperadmin } from "@/core/auth/reset-superadmin.js";
+import { db } from "@/core/db/index.js";
+import { journalEntries } from "@/core/db/schema.js";
 import { resetDb } from "../../../../test/reset-db.js";
 import { anyLocationId } from "../../../../test/seeded.js";
 import { anySeverityId } from "../../../../test/seeded.js";
@@ -213,6 +216,42 @@ describe("end-user reports", () => {
     expect(rows[0]!.cells.mttr).toBe("—");
     // Somebody with no department reads as "—" rather than inventing one.
     expect(rows[1]!.cells.department).toBe("—");
+  });
+
+  it("says how long a person waited once an issue of theirs is resolved", async () => {
+    const admin = await superadmin();
+    const anita = await endUser(admin, "Anita Sharma", "EMP-1");
+    const issue = await fileIssue(admin, "Printer jam", [anita]);
+    await inject("POST", `/journal/${issue.id}/work`, admin, {
+      summary: "Cleared it",
+      detail: "Took the sheet out and ran a test page.",
+      startedAt: new Date(Date.now() - 3_600_000).toISOString(),
+      finishedAt: new Date().toISOString(),
+    });
+    const statuses = (await inject("GET", "/journal-statuses", admin)).json() as {
+      id: string;
+      group: string;
+    }[];
+    const resolved = await inject("PATCH", `/journal/${issue.id}/status`, admin, {
+      statusId: statuses.find((s) => s.group === "resolved")!.id,
+      rootCause: "Damp paper",
+      preventiveMeasures: "Keep it in the dry store",
+    });
+    expect(resolved.statusCode, resolved.body).toBe(200);
+    await db
+      .update(journalEntries)
+      .set({ createdAt: new Date(Date.now() - 2 * 3_600_000) })
+      .where(eq(journalEntries.id, issue.id));
+
+    for (const source of ["end_user_issues", "end_user_summary"]) {
+      const res = await inject("POST", "/reports/run", admin, {
+        definition: { source, ...WIDE },
+      });
+      expect({ source, status: res.statusCode }).toEqual({ source, status: 200 });
+      if (source === "end_user_summary") {
+        expect(rowsOf(res)[0]!.cells).toMatchObject({ open: "0", mttr: "2h" });
+      }
+    }
   });
 
   it("narrows to named end users when asked", async () => {

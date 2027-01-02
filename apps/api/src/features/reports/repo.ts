@@ -26,6 +26,7 @@ import {
   groupUsers,
   journalEntries,
   journalScores,
+  journalStatusEvents,
   journalStatuses,
   journalTargets,
   pointAwards,
@@ -543,12 +544,15 @@ function endUserWhere(
  * When an entry first reached a resolved status. The entry does not record it — the
  * status trail does, and the *first* such event is the one that counts: an entry
  * reopened and resolved again took as long as it took the first time.
+ *
+ * `mapWith` is what makes it a date. Hand-written SQL comes back as text whatever type
+ * it is given here.
  */
 const RESOLVED_AT = sql<Date | null>`(
   SELECT min(e.changed_at) FROM journal_status_events e
   JOIN journal_statuses st ON st.id = e.to_status_id
   WHERE e.report_id = ${journalEntries.id} AND st."group" = 'resolved'
-)`;
+)`.mapWith(journalStatusEvents.changedAt);
 
 export async function endUserIssueRows(
   definition: ReportDefinition,

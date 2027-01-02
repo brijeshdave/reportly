@@ -151,6 +151,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **End-user issues** no longer fails with an unexpected error once an issue about somebody has
+  been resolved.
 - **Upgrading brought back what had been deleted.** The seed an upgrade runs put the demo
   company's departments back every time. It now writes them only to a database with no company.
 
