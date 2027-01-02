@@ -89,8 +89,11 @@ test("a link goes down and up by webhook, and its SR is recorded", async ({ page
   await expect(page.getByLabel(/^Minutes down before/)).toHaveValue("30");
 
   // One webhook for every link: a monitor nobody knows is matched to the link once.
-  await page.getByRole("button", { name: "Create shared webhook" }).click();
-  const sharedUrl = await page.getByLabel("Shared address", { exact: true }).inputValue();
+  const hookName = unique("Kuma server");
+  await page.getByRole("button", { name: "Add a shared webhook" }).click();
+  await page.getByLabel(/^Webhook name/).fill(hookName);
+  await page.getByRole("button", { name: "Create webhook" }).click();
+  const sharedUrl = await page.getByLabel(/^Shared address/).inputValue();
   const sharedSecret = await page.getByLabel("Secret", { exact: true }).inputValue();
   const monitor = unique("Kuma");
   const id = Date.now();

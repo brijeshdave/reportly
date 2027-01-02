@@ -209,7 +209,7 @@ function HowTo() {
         <p>
           <strong className="text-foreground">Uptime Kuma.</strong> Add a notification of type
           Webhook, paste the address, choose JSON as the body, and paste the additional headers. To
-          use one notification for every link, make the shared webhook under Internet links, Setup
+          use one notification for every link, add a shared webhook under Internet links, Setup
           instead.
         </p>
         <p>

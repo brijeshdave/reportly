@@ -2300,6 +2300,41 @@ export const storageReadings = pgTable(
   ],
 );
 
+/** A webhook that may report on many of a company's links, told apart by monitor number. */
+export const ispSharedWebhooks = pgTable(
+  "isp_shared_webhooks",
+  {
+    id: idPk(),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    /** A SHA-256 of the secret, as in `isp_webhooks`. */
+    hash: text("hash").notNull(),
+    setAt: timestamp("set_at", { withTimezone: true }).notNull().defaultNow(),
+    lastHeardAt: timestamp("last_heard_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("isp_shared_webhooks_name_unique").on(t.companyId, sql`lower(${t.name})`)],
+);
+
+/** Monitors a shared webhook spoke of that no link has, and the last thing each said. */
+export const ispWaitingMonitors = pgTable(
+  "isp_waiting_monitors",
+  {
+    webhookId: uuid("webhook_id")
+      .notNull()
+      .references(() => ispSharedWebhooks.id, { onDelete: "cascade" }),
+    monitorId: text("monitor_id").notNull(),
+    name: text("name"),
+    state: text("state").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull(),
+    message: text("message"),
+    ...timestamps,
+  },
+  (t) => [primaryKey({ name: "isp_waiting_monitors_pk", columns: [t.webhookId, t.monitorId] })],
+);
+
 /** An internet link: who provides it, how to reach them, and whether it is up now. */
 export const ispLinks = pgTable(
   "isp_links",
@@ -2327,6 +2362,10 @@ export const ispLinks = pgTable(
     slaPercent: doublePrecision("sla_percent"),
     monthlyCost: doublePrecision("monthly_cost"),
     monitorId: text("monitor_id"),
+    /** The shared webhook that number belongs to, as two tools can both have a monitor 10. */
+    sharedWebhookId: uuid("shared_webhook_id").references(() => ispSharedWebhooks.id, {
+      onDelete: "set null",
+    }),
     details: jsonb("details").$type<Record<string, string>>().notNull().default({}),
     /** Login and notes, encrypted. See core/secret-box.ts. */
     credentialsSealed: text("credentials_sealed"),
@@ -2361,35 +2400,6 @@ export const ispWebhooks = pgTable(
     ...timestamps,
   },
   (t) => [uniqueIndex("isp_webhooks_name_unique").on(t.linkId, sql`lower(${t.name})`)],
-);
-
-/** The one webhook that may report on any of a company's links, by monitor number. */
-export const ispSharedWebhooks = pgTable("isp_shared_webhooks", {
-  companyId: uuid("company_id")
-    .primaryKey()
-    .references(() => companies.id, { onDelete: "cascade" }),
-  /** A SHA-256 of the secret, as in `isp_webhooks`. */
-  hash: text("hash").notNull(),
-  setAt: timestamp("set_at", { withTimezone: true }).notNull().defaultNow(),
-  lastHeardAt: timestamp("last_heard_at", { withTimezone: true }),
-  ...timestamps,
-});
-
-/** Monitors the shared webhook spoke of that no link has, and the last thing each said. */
-export const ispWaitingMonitors = pgTable(
-  "isp_waiting_monitors",
-  {
-    companyId: uuid("company_id")
-      .notNull()
-      .references(() => companies.id, { onDelete: "cascade" }),
-    monitorId: text("monitor_id").notNull(),
-    name: text("name"),
-    state: text("state").notNull(),
-    at: timestamp("at", { withTimezone: true }).notNull(),
-    message: text("message"),
-    ...timestamps,
-  },
-  (t) => [primaryKey({ name: "isp_waiting_monitors_pk", columns: [t.companyId, t.monitorId] })],
 );
 
 /** Each change of a link's state. The same thing said again only adds to `repeats`. */

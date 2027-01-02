@@ -379,6 +379,13 @@
       "when": 1786791600044,
       "tag": "0053_isp_shared_webhook",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1786791600045,
+      "tag": "0054_isp_named_webhooks",
+      "breakpoints": true
     }
   ]
 }

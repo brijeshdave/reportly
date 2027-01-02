@@ -26,6 +26,7 @@ import {
   fetchCredentials,
   fetchEvents,
   fetchLinks,
+  fetchSharedWebhookNames,
   updateLink,
 } from "@/services/isp.js";
 import { fetchLocations } from "@/services/locations.js";
@@ -91,6 +92,7 @@ type Values = Record<
   | "priority"
   | "planExpiry"
   | "monitorId"
+  | "sharedWebhookId"
   | (typeof MAIN_WORDS)[number]
   | (typeof NUMBERS)[number]
   | (typeof SECRETS)[number]
@@ -106,6 +108,11 @@ function LinkForm({ link, readOnly }: { link?: IspLink; readOnly: boolean }) {
   const navigate = useNavigate();
   const [saved, setSaved] = useState(false);
   const locations = useQuery({ queryKey: ["locations"], queryFn: fetchLocations });
+  const hooks = useQuery({
+    queryKey: ["isp", "shared-webhooks", "names"],
+    queryFn: fetchSharedWebhookNames,
+    enabled: !readOnly,
+  });
   const text = (value: string | number | null | undefined) => String(value ?? "");
   const form = useForm<Values, IspLinkInput>({
     schema: saveIspLinkSchema,
@@ -117,6 +124,7 @@ function LinkForm({ link, readOnly }: { link?: IspLink; readOnly: boolean }) {
       priority: text(link?.priority),
       planExpiry: text(link?.planExpiry),
       monitorId: text(link?.monitorId),
+      sharedWebhookId: text(link?.sharedWebhookId),
       ...(Object.fromEntries(
         [...MAIN_WORDS, ...NUMBERS].map((k) => [k, text(link?.[k])]),
       ) as Record<(typeof MAIN_WORDS)[number] | (typeof NUMBERS)[number], string>),
@@ -131,7 +139,10 @@ function LinkForm({ link, readOnly }: { link?: IspLink; readOnly: boolean }) {
       name: v.name,
       provider: v.provider,
       status: v.status,
-      ...pick([...MAIN_WORDS, "locationId", "priority", "planExpiry", "monitorId"], v),
+      ...pick(
+        [...MAIN_WORDS, "locationId", "priority", "planExpiry", "monitorId", "sharedWebhookId"],
+        v,
+      ),
       ...Object.fromEntries(NUMBERS.map((k) => [k, v[k].trim() === "" ? null : Number(v[k])])),
       details: Object.fromEntries(
         ISP_DETAIL_FIELDS.flatMap((f) => (v[f.key].trim() ? [[f.key, v[f.key]]] : [])),
@@ -205,6 +216,24 @@ function LinkForm({ link, readOnly }: { link?: IspLink; readOnly: boolean }) {
             >
               {(aria) => <Input {...aria} {...form.register("slaPercent")} inputMode="decimal" />}
             </Field>
+            {hooks.data?.length ? (
+              <Field
+                label="Watched by"
+                hint="The shared webhook that reports on this link."
+                error={form.errorFor("sharedWebhookId")}
+              >
+                {(aria) => (
+                  <Select {...aria} {...form.register("sharedWebhookId")}>
+                    <option value="">Only its own webhooks</option>
+                    {hooks.data.map((hook) => (
+                      <option key={hook.id} value={hook.id}>
+                        {hook.name}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </Field>
+            ) : null}
             <Field
               label="Monitor ID"
               hint="Its number in your monitoring tool. A message about another one is refused."

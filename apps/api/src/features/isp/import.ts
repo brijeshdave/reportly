@@ -34,6 +34,9 @@ export async function importLinks(
   const failed = [...problems];
   const sites = await repo.sitesOf(ctx, companyId);
   const existing = await repo.listLinks(ctx, companyId);
+  // A number with nothing said about whose it is belongs to the only webhook, if there is one.
+  const hooks = await repo.sharedWebhooks(companyId);
+  const onlyHook = hooks.length === 1 ? hooks[0]!.id : null;
   const work: {
     line: number;
     id: string | null;
@@ -50,7 +53,7 @@ export async function importLinks(
       say(`"${row.cells.name}" belongs to a site you cannot see`);
       continue;
     }
-    const { input, wrong } = toInput(row, before, sites);
+    const { input, wrong } = toInput(row, before, sites, onlyHook);
     if (wrong.length > 0) {
       wrong.forEach(say);
       continue;
@@ -83,8 +86,11 @@ export async function importLinks(
     ...work.map((w) => w.values),
   ].filter((l) => l.status === "active");
   for (const { line, values, newMonitor } of work) {
-    if (!newMonitor || values.status !== "active") continue;
-    if (numbers.filter((l) => l.monitorId === values.monitorId).length > 1) {
+    if (!newMonitor || !values.sharedWebhookId || values.status !== "active") continue;
+    const same = numbers.filter(
+      (l) => l.monitorId === values.monitorId && l.sharedWebhookId === values.sharedWebhookId,
+    );
+    if (same.length > 1) {
       failed.push({ line, message: `Another link has the MonitorID "${values.monitorId}"` });
     }
   }
@@ -107,6 +113,7 @@ function toInput(
   { cells, details }: ParsedLinkRow,
   before: repo.LinkRow | null,
   sites: { id: string; name: string }[],
+  onlyHook: string | null,
 ): { input: SaveIspLink | object; wrong: string[] } {
   const wrong: string[] = [];
   const oneOf = (label: string, text: string | undefined, allowed: string[]) => {
@@ -159,6 +166,7 @@ function toInput(
       slaPercent: number("SLA", cells.slaPercent) ?? before?.slaPercent ?? null,
       monthlyCost: number("Monthly Cost", cells.monthlyCost) ?? before?.monthlyCost ?? null,
       monitorId: cells.monitorId ?? before?.monitorId,
+      sharedWebhookId: before?.sharedWebhookId ?? (cells.monitorId ? onlyHook : null),
       details: { ...before?.details, ...details },
       credentials: Object.keys(secrets).length > 0 ? secrets : undefined,
     },

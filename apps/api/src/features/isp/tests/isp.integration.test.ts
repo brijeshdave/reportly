@@ -263,19 +263,24 @@ describe("the shared webhook", () => {
     monitor: { id, name },
   });
   let secret: string;
+  let hookId: string;
   const shared = (body: unknown, key = secret) =>
     call(body, { authorization: `Bearer ${key}` }, PATH);
-  const setup = async () => (await as(admin, "GET", "/isp/webhook")).json();
-  const addLink = async (name: string, monitorId: string | null) =>
-    as(admin, "POST", "/isp/links", { name, provider: "Jio", monitorId });
+  const setup = async () => (await as(admin, "GET", "/isp/webhooks")).json()[0];
+  const addHook = (name: string) => as(admin, "POST", "/isp/webhooks", { name });
+  const addLink = async (
+    name: string,
+    monitorId: string | null,
+    sharedWebhookId: string | null = monitorId && hookId,
+  ) => as(admin, "POST", "/isp/links", { name, provider: "Jio", monitorId, sharedWebhookId });
   const stateOf = async (id: string) =>
     (await db.select().from(ispLinks).where(eq(ispLinks.id, id)))[0]!.state;
 
   beforeEach(async () => {
-    const made = await as(admin, "POST", "/isp/webhook");
+    const made = await addHook("Kuma one");
     expect(made.statusCode, made.body).toBe(201);
     expect(made.json().path).toBe(PATH);
-    secret = made.json().secret;
+    ({ secret, id: hookId } = made.json());
   });
 
   it("takes each message to the link with its monitor number, and to no other", async () => {
@@ -287,7 +292,38 @@ describe("the shared webhook", () => {
     expect(await stateOf(linkId)).toBe("up");
     expect(await stateOf(other)).toBe("down");
     const [event] = await db.select().from(ispEvents).where(eq(ispEvents.linkId, other));
-    expect(event!.webhookName).toBe("Shared webhook");
+    expect(event!.webhookName).toBe("Kuma one");
+  });
+
+  it("keeps two tools apart though both have a monitor of that number", async () => {
+    const { id, secret: second } = (await addHook("Kuma two")).json();
+    expect((await addHook("KUMA TWO")).statusCode).toBe(400);
+    const other = (await addLink("Plant Fibre", "10", id)).json().id;
+    await shared(beat(10, 0), second);
+    expect(await stateOf(other)).toBe("down");
+    expect(await stateOf(linkId)).toBe("unknown");
+    await shared(beat(10, 1));
+    expect(await stateOf(linkId)).toBe("up");
+    expect(await stateOf(other)).toBe("down");
+
+    await shared(beat(99, 0), second);
+    const list = (await as(admin, "GET", "/isp/webhooks")).json();
+    expect(list.map((h: { waiting: unknown[] }) => h.waiting.length)).toEqual([0, 1]);
+    expect((await as(admin, "PUT", `/isp/webhooks/${id}`, { name: "Plant" })).statusCode).toBe(204);
+    expect((await as(admin, "DELETE", `/isp/webhooks/${id}`)).statusCode).toBe(204);
+    expect((await shared(beat(10, 1), second)).statusCode).toBe(401);
+    expect((await shared(beat(10, 0))).json().recorded).toBe(true);
+    expect((await as(admin, "GET", "/isp/webhooks/names")).json()).toEqual([
+      { id: hookId, name: "Kuma one" },
+    ]);
+  });
+
+  it("refuses a webhook that is not this company's, and one with no monitor", async () => {
+    const foreign = await addLink("Foreign", "5", COMPANY);
+    expect(foreign.json().error.fields.sharedWebhookId).toBeTruthy();
+    const none = await addLink("None", null, hookId);
+    expect(none.json().error.fields.monitorId).toBeTruthy();
+    expect((await as(admin, "DELETE", `/isp/webhooks/${COMPANY}`)).statusCode).toBe(404);
   });
 
   it("refuses everything wrong the same way, and keeps the two kinds of secret apart", async () => {
@@ -300,12 +336,12 @@ describe("the shared webhook", () => {
       `/isp/hook/shared/${linkId}`,
     );
     const old = secret;
-    secret = (await as(admin, "POST", "/isp/webhook")).json().secret;
+    secret = (await as(admin, "POST", `/isp/webhooks/${hookId}/secret`)).json().secret;
     const replaced = await shared(beat(10, 0), old);
     await as(admin, "PUT", `/companies/${COMPANY}/features/ispMonitoring`, { enabled: false });
     const off = await shared(beat(10, 0));
     await as(admin, "PUT", `/companies/${COMPANY}/features/ispMonitoring`, { enabled: true });
-    expect((await as(admin, "DELETE", "/isp/webhook")).statusCode).toBe(204);
+    expect((await as(admin, "DELETE", `/isp/webhooks/${hookId}`)).statusCode).toBe(204);
     const revoked = await shared(beat(10, 0));
     for (const res of [wrong, linkSecret, onLink, nobody, replaced, off, revoked]) {
       expect(res.statusCode, res.body).toBe(401);
@@ -332,12 +368,12 @@ describe("the shared webhook", () => {
       { monitorId: "77", name: "Backup line", state: "down", clash: false },
     ]);
     const link = (await addLink("Backup", null)).json().id;
-    const taken = await as(admin, "POST", "/isp/webhook/monitors", {
+    const taken = await as(admin, "POST", `/isp/webhooks/${hookId}/monitors`, {
       monitorId: "10",
       linkId: link,
     });
     expect(taken.statusCode).toBe(400);
-    const matched = await as(admin, "POST", "/isp/webhook/monitors", {
+    const matched = await as(admin, "POST", `/isp/webhooks/${hookId}/monitors`, {
       monitorId: "77",
       linkId: link,
     });
@@ -369,18 +405,20 @@ describe("the shared webhook", () => {
   });
 
   it("is only for somebody who may manage webhooks", async () => {
-    expect((await as(editor, "GET", "/isp/webhook")).statusCode).toBe(403);
-    expect((await as(editor, "POST", "/isp/webhook")).statusCode).toBe(403);
-    expect((await as(editor, "DELETE", "/isp/webhook")).statusCode).toBe(403);
+    const one = `/isp/webhooks/${hookId}`;
+    expect((await as(editor, "GET", "/isp/webhooks")).statusCode).toBe(403);
+    expect((await as(editor, "POST", "/isp/webhooks", { name: "x" })).statusCode).toBe(403);
+    expect((await as(editor, "POST", `${one}/secret`)).statusCode).toBe(403);
+    expect((await as(editor, "DELETE", one)).statusCode).toBe(403);
   });
 
   it("is not for somebody kept to some of the sites", async () => {
-    const { sharedWebhook, makeSharedWebhook, revokeSharedWebhook } =
+    const { sharedWebhooks, replaceSharedSecret, revokeSharedWebhook } =
       await import("@/features/isp/service.js");
     const { systemContext } = await import("@/core/daily-log.js");
     const ctx = { ...systemContext(COMPANY), isSuperadmin: false, locationIds: [linkId] };
-    for (const act of [sharedWebhook, makeSharedWebhook, revokeSharedWebhook]) {
-      await expect(act(ctx, COMPANY)).rejects.toMatchObject({ statusCode: 403 });
+    for (const act of [sharedWebhooks, replaceSharedSecret, revokeSharedWebhook]) {
+      await expect(act(ctx, COMPANY, hookId)).rejects.toMatchObject({ statusCode: 403 });
     }
   });
 });

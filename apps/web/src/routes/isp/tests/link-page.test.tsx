@@ -14,6 +14,7 @@ vi.mock("@/services/isp.js", () => ({
   fetchCredentials: vi.fn(),
   updateLink: vi.fn(),
   createLink: vi.fn(),
+  fetchSharedWebhookNames: vi.fn().mockResolvedValue([]),
   createWebhook: vi.fn(),
   revokeWebhook: vi.fn(),
   updateWebhook: vi.fn(),

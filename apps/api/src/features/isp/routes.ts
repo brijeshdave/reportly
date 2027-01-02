@@ -16,6 +16,7 @@ import {
   recordSignalSchema,
   saveIspLinkSchema,
   saveIspWebhookSchema,
+  saveSharedWebhookSchema,
   updateOutageSchema,
 } from "@reportly/shared";
 import type { FastifyInstance, FastifyRequest } from "fastify";
@@ -94,7 +95,7 @@ export async function ispRoutes(fastify: FastifyInstance): Promise<void> {
         tags,
         summary: "Say any of a company's links is up or down (called by a monitoring tool)",
         description:
-          "As `/isp/hook/{id}`, with the company's id and its shared secret. The link is the one " +
+          "As `/isp/hook/{id}`, with the company's id and a shared webhook's secret. The link is the one " +
           "with the message's monitor ID: Uptime Kuma sends it, and a plain body adds " +
           '`"monitorId": "12"`. One that no link has is kept to be matched, and answered with ' +
           "`recorded: false`.",
@@ -111,57 +112,125 @@ export async function ispRoutes(fastify: FastifyInstance): Promise<void> {
   );
 
   app.get(
-    "/isp/webhook",
+    "/isp/webhooks",
     {
       preHandler: guard(PERMISSIONS.ISP_WEBHOOKS),
       schema: {
         tags,
-        summary: "The shared webhook, and the monitors it spoke of that no link has",
-        response: { 200: ispSharedWebhookSchema },
+        summary: "The shared webhooks, and the monitors each spoke of that no link has",
+        response: { 200: z.array(ispSharedWebhookSchema) },
       },
     },
-    async (request) => isp.sharedWebhook(request.ctx!, await isp.requireIsp(request.ctx!)),
+    async (request) => isp.sharedWebhooks(request.ctx!, await isp.requireIsp(request.ctx!)),
+  );
+
+  app.get(
+    "/isp/webhooks/names",
+    {
+      preHandler: guard(PERMISSIONS.ISP_MANAGE),
+      schema: {
+        tags,
+        summary: "The shared webhooks by name, to choose one for a link",
+        response: { 200: z.array(z.object({ id: z.string(), name: z.string() })) },
+      },
+    },
+    async (request) => isp.sharedWebhookNames(await isp.requireIsp(request.ctx!)),
   );
 
   app.post(
-    "/isp/webhook",
+    "/isp/webhooks",
     {
       preHandler: guard(PERMISSIONS.ISP_WEBHOOKS),
       schema: {
         tags,
-        summary: "Make the shared webhook, or a new secret that ends its old one. Shown once",
-        response: { 201: ispWebhookSchema.omit({ id: true }) },
+        summary: "Add a shared webhook. Its secret is shown once",
+        body: saveSharedWebhookSchema,
+        response: { 201: ispWebhookSchema },
       },
     },
     async (request, reply) => {
       const companyId = await isp.requireIsp(request.ctx!);
-      const made = await isp.makeSharedWebhook(request.ctx!, companyId);
-      await recordAudit(request, request.ctx!, { action: "isp.shared-webhook.secret" });
+      const made = await isp.createSharedWebhook(request.ctx!, companyId, request.body);
+      await recordAudit(request, request.ctx!, {
+        action: "isp.shared-webhook.create",
+        details: { id: made.id, ...request.body },
+      });
+      reply.header("cache-control", "no-store");
+      return reply.status(201).send(made);
+    },
+  );
+
+  app.put(
+    "/isp/webhooks/:id",
+    {
+      preHandler: guard(PERMISSIONS.ISP_WEBHOOKS),
+      schema: {
+        tags,
+        summary: "Rename a shared webhook",
+        params: idParams,
+        body: saveSharedWebhookSchema,
+        response: { 204: z.null() },
+      },
+    },
+    async (request, reply) => {
+      const companyId = await isp.requireIsp(request.ctx!);
+      const { id } = request.params;
+      await isp.renameSharedWebhook(request.ctx!, companyId, id, request.body);
+      await recordAudit(request, request.ctx!, {
+        action: "isp.shared-webhook.update",
+        details: { id, ...request.body },
+      });
+      return reply.status(204).send(null);
+    },
+  );
+
+  app.post(
+    "/isp/webhooks/:id/secret",
+    {
+      preHandler: guard(PERMISSIONS.ISP_WEBHOOKS),
+      schema: {
+        tags,
+        summary: "Make a new secret for a shared webhook, ending its old one. Shown once",
+        params: idParams,
+        response: { 201: ispWebhookSchema },
+      },
+    },
+    async (request, reply) => {
+      const companyId = await isp.requireIsp(request.ctx!);
+      const made = await isp.replaceSharedSecret(request.ctx!, companyId, request.params.id);
+      await recordAudit(request, request.ctx!, {
+        action: "isp.shared-webhook.secret",
+        details: request.params,
+      });
       reply.header("cache-control", "no-store");
       return reply.status(201).send(made);
     },
   );
 
   app.delete(
-    "/isp/webhook",
+    "/isp/webhooks/:id",
     {
       preHandler: guard(PERMISSIONS.ISP_WEBHOOKS),
       schema: {
         tags,
-        summary: "Revoke the shared webhook. The links' own go on working",
+        summary: "Revoke a shared webhook. The others, and the links' own, go on working",
+        params: idParams,
         response: { 204: z.null() },
       },
     },
     async (request, reply) => {
       const companyId = await isp.requireIsp(request.ctx!);
-      await isp.revokeSharedWebhook(request.ctx!, companyId);
-      await recordAudit(request, request.ctx!, { action: "isp.shared-webhook.revoke" });
+      await isp.revokeSharedWebhook(request.ctx!, companyId, request.params.id);
+      await recordAudit(request, request.ctx!, {
+        action: "isp.shared-webhook.revoke",
+        details: request.params,
+      });
       return reply.status(204).send(null);
     },
   );
 
   app.post(
-    "/isp/webhook/monitors",
+    "/isp/webhooks/:id/monitors",
     {
       // It changes the link, so it needs what changing a link needs.
       preHandler: [
@@ -171,16 +240,18 @@ export async function ispRoutes(fastify: FastifyInstance): Promise<void> {
       schema: {
         tags,
         summary: "Say which link a monitor watches, and record what it last said",
+        params: idParams,
         body: matchMonitorSchema,
         response: { 204: z.null() },
       },
     },
     async (request, reply) => {
       const companyId = await isp.requireIsp(request.ctx!);
-      await isp.matchMonitor(request.ctx!, companyId, request.body);
+      const { id } = request.params;
+      await isp.matchMonitor(request.ctx!, companyId, id, request.body);
       await recordAudit(request, request.ctx!, {
         action: "isp.monitor.match",
-        details: request.body,
+        details: { id, ...request.body },
       });
       return reply.status(204).send(null);
     },

@@ -13,6 +13,7 @@ import type {
   RecordSignal,
   SaveIspLink,
   SaveIspWebhook,
+  SaveSharedWebhook,
   UpdateOutage,
 } from "@reportly/shared";
 
@@ -41,11 +42,18 @@ export const replaceSecret = (linkId: string, id: string) =>
   http.post<IspWebhook>(`${hooks(linkId)}/${id}/secret`);
 export const revokeWebhook = (linkId: string, id: string) =>
   http.delete<null>(`${hooks(linkId)}/${id}`);
-export const fetchSharedWebhook = () => http.get<IspSharedWebhook>("/isp/webhook");
-export const makeSharedWebhook = () => http.post<Omit<IspWebhook, "id">>("/isp/webhook");
-export const revokeSharedWebhook = () => http.delete<null>("/isp/webhook");
-export const matchMonitor = (input: MatchMonitor) =>
-  http.post<null>("/isp/webhook/monitors", input);
+const shared = "/isp/webhooks";
+export const fetchSharedWebhooks = () => http.get<IspSharedWebhook[]>(shared);
+export const fetchSharedWebhookNames = () =>
+  http.get<{ id: string; name: string }[]>(`${shared}/names`);
+export const createSharedWebhook = (input: SaveSharedWebhook) =>
+  http.post<IspWebhook>(shared, input);
+export const renameSharedWebhook = (id: string, input: SaveSharedWebhook) =>
+  http.put<null>(`${shared}/${id}`, input);
+export const replaceSharedSecret = (id: string) => http.post<IspWebhook>(`${shared}/${id}/secret`);
+export const revokeSharedWebhook = (id: string) => http.delete<null>(`${shared}/${id}`);
+export const matchMonitor = (id: string, input: MatchMonitor) =>
+  http.post<null>(`${shared}/${id}/monitors`, input);
 /** The whole address a monitoring tool calls. */
 export const webhookUrl = (path: string) => `${window.location.origin}${API_BASE}${path}`;
 

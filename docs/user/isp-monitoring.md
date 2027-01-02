@@ -28,14 +28,14 @@ Press **Import** and download the template, or upload a sheet with the same head
 
 ## Connecting a monitoring tool
 
-There are two ways. With the **shared webhook**, one address serves every link of the
-company. With a link's **own webhook**, an address serves that link alone. Both can be used
-at once. The tool must be able to reach Reportly's address.
+There are two ways. A **shared webhook** serves many links. A link's **own webhook** serves
+that link alone. Both can be used at once. The tool must be able to reach Reportly's address.
 
-### One webhook for every link
+### One webhook for many links
 
 Best for Uptime Kuma, which then needs a single notification. Open **Internet links →
-Setup** and press **Create shared webhook**. The secret is shown once, so copy it then.
+Setup**, press **Add a shared webhook** and name it after the Uptime Kuma server. The secret
+is shown once, so copy it then.
 
 In Uptime Kuma:
 
@@ -45,21 +45,22 @@ In Uptime Kuma:
 3. Press **Test**. Reportly answers that the webhook works and records nothing.
 4. Switch the notification on for each internet monitor.
 
-Each message goes to the link whose **Monitor ID** is the number Uptime Kuma gives the
-monitor, which is the last part of the address of the monitor's page. You need not look it
-up: a monitor that no link has appears on the same card after its first message. Choose its
-link and press **Match**. What it last said is recorded at once, so a link that is down then
-shows as down.
+Each message goes to the link that names this webhook under **Watched by** and whose
+**Monitor ID** is the number Uptime Kuma gives the monitor. You need not look that up: a
+monitor that no link has appears under its webhook after its first message. Choose its link
+and press **Match**. What it last said is recorded at once, so a link that is down then shows
+as down.
 
-- Two active links in a company cannot have the same Monitor ID.
-- Use it with one Uptime Kuma server only, as two servers give out the same numbers. Give
-  the links of a second server their own webhooks, and leave their Monitor ID empty.
-- Each company has its own shared webhook. It covers every site, so somebody limited to
-  some sites cannot open it.
+- **Several Uptime Kuma servers:** add a webhook for each. They can give out the same monitor
+  IDs without being confused. The address is the same and the secrets differ.
+- Two active links cannot have the same Monitor ID on the same webhook.
+- Webhooks belong to a company and cover every site, so somebody limited to some sites
+  cannot open them.
+- The link's history says which webhook reported each change.
 - Once it works, switch the old notifications off in Uptime Kuma and revoke the links' own
   webhooks.
 
-Another tool can use it too, by adding `"monitorId": "12"` to the body shown below.
+Another tool can use one too, by adding `"monitorId": "12"` to the body shown below.
 
 ### A webhook for one link
 

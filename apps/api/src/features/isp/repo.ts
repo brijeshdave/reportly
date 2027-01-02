@@ -53,6 +53,7 @@ const linkColumns = {
   slaPercent: ispLinks.slaPercent,
   monthlyCost: ispLinks.monthlyCost,
   monitorId: ispLinks.monitorId,
+  sharedWebhookId: ispLinks.sharedWebhookId,
   details: ispLinks.details,
   credentialsSealed: ispLinks.credentialsSealed,
   state: ispLinks.state,
@@ -126,6 +127,7 @@ export interface LinkValues {
   slaPercent: number | null;
   monthlyCost: number | null;
   monitorId: string | null;
+  sharedWebhookId: string | null;
   details: Partial<Record<IspDetailKey, string>>;
   /** Left out, the stored one stays. */
   credentialsSealed?: string | null;
@@ -207,56 +209,72 @@ export async function deleteWebhooks(linkId: string, id?: string): Promise<void>
     .where(and(eq(ispWebhooks.linkId, linkId), id ? eq(ispWebhooks.id, id) : undefined));
 }
 
-/* ------------------------------- shared webhook ------------------------------ */
+/* ------------------------------ shared webhooks ------------------------------ */
 
-export async function sharedWebhook(companyId: string) {
-  const [row] = await db
-    .select({
-      hash: ispSharedWebhooks.hash,
-      setAt: ispSharedWebhooks.setAt,
-      lastHeardAt: ispSharedWebhooks.lastHeardAt,
-      companyStatus: companies.status,
-    })
+export type SharedWebhookRow = typeof ispSharedWebhooks.$inferSelect;
+
+export async function sharedWebhooks(companyId: string): Promise<SharedWebhookRow[]> {
+  return db
+    .select()
     .from(ispSharedWebhooks)
-    .innerJoin(companies, eq(companies.id, ispSharedWebhooks.companyId))
-    .where(eq(ispSharedWebhooks.companyId, companyId));
-  return row ?? null;
+    .where(eq(ispSharedWebhooks.companyId, companyId))
+    .orderBy(asc(ispSharedWebhooks.createdAt));
 }
 
-/** Make the company's shared webhook, or end its old secret with a new one. */
-export async function saveSharedWebhook(companyId: string, hash: string): Promise<void> {
-  const now = new Date();
-  await db
-    .insert(ispSharedWebhooks)
-    .values({ companyId, hash, setAt: now })
-    .onConflictDoUpdate({
-      target: ispSharedWebhooks.companyId,
-      set: { hash, setAt: now, updatedAt: now },
-    });
+export async function companyStatus(companyId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ status: companies.status })
+    .from(companies)
+    .where(eq(companies.id, companyId));
+  return row?.status ?? null;
 }
 
-export async function heardShared(companyId: string): Promise<void> {
-  await db
-    .update(ispSharedWebhooks)
-    .set({ lastHeardAt: new Date() })
-    .where(eq(ispSharedWebhooks.companyId, companyId));
-}
-
-export async function deleteSharedWebhook(companyId: string): Promise<void> {
-  await db.transaction(async (tx) => {
-    await tx.delete(ispSharedWebhooks).where(eq(ispSharedWebhooks.companyId, companyId));
-    await tx.delete(ispWaitingMonitors).where(eq(ispWaitingMonitors.companyId, companyId));
+/**
+ * Add one. The company's first takes on the links that already have a monitor number, as
+ * there is no other tool those numbers could belong to.
+ */
+export async function insertSharedWebhook(
+  values: Pick<SharedWebhookRow, "companyId" | "name" | "hash">,
+  first: boolean,
+): Promise<string> {
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .insert(ispSharedWebhooks)
+      .values(values)
+      .returning({ id: ispSharedWebhooks.id });
+    if (first) {
+      await tx
+        .update(ispLinks)
+        .set({ sharedWebhookId: row!.id })
+        .where(and(eq(ispLinks.companyId, values.companyId), isNotNull(ispLinks.monitorId)));
+    }
+    return row!.id;
   });
 }
 
-/** The active links with a monitor number. One, unless it was typed on two before that was refused. */
-export async function linksWithMonitor(companyId: string, monitorId: string): Promise<string[]> {
+export async function updateSharedWebhook(
+  id: string,
+  values: Partial<SharedWebhookRow>,
+): Promise<void> {
+  await db
+    .update(ispSharedWebhooks)
+    .set({ ...values, updatedAt: new Date() })
+    .where(eq(ispSharedWebhooks.id, id));
+}
+
+/** Its waiting monitors go with it. Its links stay, watched by nothing. */
+export async function deleteSharedWebhook(id: string): Promise<void> {
+  await db.delete(ispSharedWebhooks).where(eq(ispSharedWebhooks.id, id));
+}
+
+/** The active links with a monitor. One, unless numbers were typed twice before that was refused. */
+export async function linksWithMonitor(webhookId: string, monitorId: string): Promise<string[]> {
   const rows = await db
     .select({ id: ispLinks.id })
     .from(ispLinks)
     .where(
       and(
-        eq(ispLinks.companyId, companyId),
+        eq(ispLinks.sharedWebhookId, webhookId),
         eq(ispLinks.status, "active"),
         eq(ispLinks.monitorId, monitorId),
       ),
@@ -270,41 +288,42 @@ const MOST_WAITING = 200;
 
 /** Keep the newest thing a monitor without a link said. */
 export async function keepWaiting(
-  values: Pick<WaitingRow, "companyId" | "monitorId" | "name" | "state" | "at" | "message">,
+  values: Pick<WaitingRow, "webhookId" | "monitorId" | "name" | "state" | "at" | "message">,
 ): Promise<void> {
-  const { companyId, monitorId, ...said } = values;
+  const { webhookId, monitorId, ...said } = values;
   const others = await db.$count(
     ispWaitingMonitors,
-    and(eq(ispWaitingMonitors.companyId, companyId), ne(ispWaitingMonitors.monitorId, monitorId)),
+    and(eq(ispWaitingMonitors.webhookId, webhookId), ne(ispWaitingMonitors.monitorId, monitorId)),
   );
   if (others >= MOST_WAITING) return;
   await db
     .insert(ispWaitingMonitors)
     .values(values)
     .onConflictDoUpdate({
-      target: [ispWaitingMonitors.companyId, ispWaitingMonitors.monitorId],
+      target: [ispWaitingMonitors.webhookId, ispWaitingMonitors.monitorId],
       set: { ...said, updatedAt: new Date() },
       setWhere: lte(ispWaitingMonitors.at, values.at),
     });
 }
 
-export async function waitingMonitors(companyId: string): Promise<WaitingRow[]> {
+export async function waitingMonitors(webhookIds: string[]): Promise<WaitingRow[]> {
+  if (webhookIds.length === 0) return [];
   return db
     .select()
     .from(ispWaitingMonitors)
-    .where(eq(ispWaitingMonitors.companyId, companyId))
+    .where(inArray(ispWaitingMonitors.webhookId, webhookIds))
     .orderBy(asc(ispWaitingMonitors.name), asc(ispWaitingMonitors.monitorId));
 }
 
 /** Remove a waiting monitor and say what it last said, so only one caller acts on it. */
 export async function takeWaiting(
-  companyId: string,
+  webhookId: string,
   monitorId: string,
 ): Promise<WaitingRow | null> {
   const [row] = await db
     .delete(ispWaitingMonitors)
     .where(
-      and(eq(ispWaitingMonitors.companyId, companyId), eq(ispWaitingMonitors.monitorId, monitorId)),
+      and(eq(ispWaitingMonitors.webhookId, webhookId), eq(ispWaitingMonitors.monitorId, monitorId)),
     )
     .returning();
   return row ?? null;

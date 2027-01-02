@@ -116,6 +116,8 @@ export const saveIspLinkSchema = z.object({
   monthlyCost: z.number({ message: "Type a number." }).min(0).nullable().default(null),
   /** The number a monitoring tool knows it by, checked against what it sends. */
   monitorId: words(MONITOR_ID_LENGTH),
+  /** The shared webhook whose monitor that is. Null where the link only has its own. */
+  sharedWebhookId: z.guid().nullable().default(null),
   details: z.partialRecord(z.enum(DETAIL_KEYS), z.string().trim().max(500)).default({}),
   /** Only what is sent is changed; null clears it. */
   credentials: ispCredentialsSchema.partial().optional(),
@@ -178,12 +180,21 @@ export const ispWaitingMonitorSchema = z.object({
 });
 export type IspWaitingMonitor = z.infer<typeof ispWaitingMonitorSchema>;
 
-/** The one webhook for all of a company's links. */
+export const MOST_SHARED_WEBHOOKS = 20;
+export const saveSharedWebhookSchema = z.object({
+  name: z.string().trim().min(1, "Name the webhook.").max(60),
+});
+export type SaveSharedWebhook = z.infer<typeof saveSharedWebhookSchema>;
+
+/** A webhook for many of a company's links. They share an address; the secret tells them apart. */
 export const ispSharedWebhookSchema = z.object({
+  id: z.string(),
+  name: z.string(),
   path: z.string(),
-  /** Null until one is made. */
-  setAt: z.string().nullable(),
+  setAt: z.string(),
   lastHeardAt: z.string().nullable(),
+  /** How many active links it watches. */
+  links: z.number().int(),
   waiting: z.array(ispWaitingMonitorSchema),
 });
 export type IspSharedWebhook = z.infer<typeof ispSharedWebhookSchema>;

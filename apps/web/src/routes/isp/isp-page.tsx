@@ -12,7 +12,7 @@ import { AlertSettings } from "@/routes/isp/alert-settings.js";
 import { IspGraphs } from "@/routes/isp/isp-graphs.js";
 import { LinksTab } from "@/routes/isp/links-tab.js";
 import { OutageList } from "@/routes/isp/outage-list.js";
-import { SharedWebhook } from "@/routes/isp/shared-webhook.js";
+import { SharedWebhooks } from "@/routes/isp/shared-webhook.js";
 
 const TABS = [
   { id: "links", label: "Links" },
@@ -57,7 +57,7 @@ export function IspPage({ tab }: { tab: string }) {
       ) : null}
       {active === "setup" ? (
         <TabPanel id="setup" active={active}>
-          {canHook ? <SharedWebhook /> : null}
+          {canHook ? <SharedWebhooks /> : null}
           <AlertSettings />
         </TabPanel>
       ) : (

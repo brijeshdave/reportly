@@ -27,10 +27,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Maintenance mode access role, with a message, an expected end and a 5-minute countdown. Others can
   sign in and see why. Restoring a database starts it at once, and it stays on until a
   superadmin ends it. `cli maintenance on|off|status` does the same from the server.
-- **One webhook for all of a company's internet links.** Uptime Kuma needs a single
-  notification: each message goes to the link with its monitor number, and a monitor no link
-  has is listed under Setup to be matched. Links' own webhooks keep working. Two active links
-  can no longer be given the same Monitor ID.
+- **Shared webhooks for internet links.** One webhook serves many links, so Uptime Kuma needs a
+  single notification. Each has a name, and a company can have one for each Uptime Kuma server.
+  A monitor no link has is listed under Setup to be matched. Links' own webhooks keep working.
 - **Several webhooks for one internet link**, each named, with its own secret. Existing ones
   keep working. A tool that should call regularly and stops is reported once, without calling
   the link down, and an outage nobody recorded can be entered whole.
