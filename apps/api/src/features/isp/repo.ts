@@ -17,7 +17,7 @@ import {
   or,
   sql,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { type PgUpdateSetSource, alias } from "drizzle-orm/pg-core";
 
 import { db } from "@/core/db/index.js";
 import {
@@ -575,7 +575,27 @@ const shortOne = (seconds: number) =>
     sql`${ispOutages.endedAt} - ${ispOutages.startedAt} <= make_interval(secs => ${seconds})`,
     untouched,
   );
-const AS_AUTO = { resolvedHow: "auto", resolvedAt: sql`${ispOutages.endedAt}`, resolvedBy: null };
+const BY_ITSELF = "The link came back by itself.";
+const AS_AUTO = {
+  resolvedHow: "auto",
+  resolvedAt: sql`${ispOutages.endedAt}`,
+  resolvedBy: null,
+  cause: "short",
+  resolution: BY_ITSELF,
+  srNotNeeded: true,
+};
+/** Not dealt with after all. What was filled in by itself goes; what somebody wrote stays. */
+const wasAuto = sql`${ispOutages.resolvedHow} IS NOT DISTINCT FROM 'auto'`;
+export const AS_OPEN = {
+  resolvedHow: null,
+  resolvedAt: null,
+  resolvedBy: null,
+  cause: sql`CASE WHEN ${wasAuto} THEN nullif(${ispOutages.cause}, 'short')
+    ELSE ${ispOutages.cause} END`,
+  resolution: sql`CASE WHEN ${wasAuto} THEN nullif(${ispOutages.resolution}, ${BY_ITSELF})
+    ELSE ${ispOutages.resolution} END`,
+  srNotNeeded: sql`${ispOutages.srNotNeeded} AND NOT (${wasAuto})`,
+};
 
 /**
  * Resolve the short ones by themselves, and take that back where a later signal shows an
@@ -590,7 +610,7 @@ async function settle(
   const these = inArray(ispOutages.id, ids);
   await tx
     .update(ispOutages)
-    .set({ resolvedHow: null, resolvedAt: null, resolvedBy: null })
+    .set(AS_OPEN)
     .where(
       and(
         these,
@@ -764,7 +784,7 @@ export async function outagesOfSr(srId: string): Promise<OutageRow[]> {
 
 export async function updateOutage(
   id: string,
-  change: Partial<typeof ispOutages.$inferInsert>,
+  change: PgUpdateSetSource<typeof ispOutages>,
 ): Promise<void> {
   await db
     .update(ispOutages)

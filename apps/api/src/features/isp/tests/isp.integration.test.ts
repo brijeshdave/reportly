@@ -571,10 +571,25 @@ describe("short outages", () => {
     await call({ status: "down", time: at(ago(30)) });
     expect(await outage()).toMatchObject({ state: "down" });
     await call({ status: "up", time: at(ago(29)) });
-    expect(await outage()).toMatchObject({ state: "auto", seconds: 60, resolvedByName: null });
+    expect(await outage()).toMatchObject({
+      state: "auto",
+      seconds: 60,
+      resolvedByName: null,
+      cause: "short",
+      resolution: "The link came back by itself.",
+      srState: "not-needed",
+    });
     // Told late that it had already gone down ten minutes before.
     await call({ status: "down", time: at(ago(40)) });
-    expect(await outage()).toMatchObject({ state: "open", resolvedAt: null });
+    expect(await outage()).toMatchObject({
+      state: "open",
+      resolvedAt: null,
+      cause: null,
+      resolution: null,
+      srState: "none",
+    });
+    // The link is up all the same.
+    expect((await as(editor, "GET", "/isp/links")).json()[0].state).toBe("up");
   });
 
   it("leaves one longer than the limit, and any at all while switched off", async () => {
@@ -597,7 +612,19 @@ describe("short outages", () => {
       as(editor, "PUT", `/isp/outages/${(await outage()).id}/resolved`, { resolved });
     expect((await put(true)).statusCode).toBe(400);
     await call({ status: "up", time: at(ago(9)) });
-    expect((await put(false)).json()).toMatchObject({ state: "open" });
+    const auto = await outage();
+    await as(editor, "PUT", `/isp/outages/${auto.id}`, {
+      cause: "power",
+      resolution: auto.resolution,
+      srId: null,
+      srNotNeeded: true,
+    });
+    expect((await put(false)).json()).toMatchObject({
+      state: "open",
+      cause: "power",
+      resolution: null,
+      srState: "none",
+    });
     await call({ status: "up", time: at(ago(9.5)) });
     expect(await outage()).toMatchObject({ state: "open", seconds: 30 });
     expect((await put(true)).json()).toMatchObject({ state: "manual", resolvedByName: "Editor" });

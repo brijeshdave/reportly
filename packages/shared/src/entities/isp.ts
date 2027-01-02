@@ -239,6 +239,7 @@ export const ispEventSchema = z.object({
 export type IspEvent = z.infer<typeof ispEventSchema>;
 
 export const ISP_CAUSES = [
+  "short",
   "provider",
   "fibre-cut",
   "power",
@@ -249,6 +250,7 @@ export const ISP_CAUSES = [
 ] as const;
 export type IspCause = (typeof ISP_CAUSES)[number];
 export const ISP_CAUSE_LABELS: Record<IspCause, string> = {
+  short: "Short drop",
   provider: "Fault at the provider",
   "fibre-cut": "Fibre or cable cut",
   power: "Power",

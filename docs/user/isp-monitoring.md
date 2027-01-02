@@ -136,15 +136,19 @@ where it stands:
 
 **Reopen** puts a resolved one back to **Needs attention**.
 
+This is separate from the link, which shows **Up** as soon as it is back. An outage longer than
+a short one waits for somebody, and its SR stays open until somebody closes it.
+
 ### Short outages
 
 Many outages last seconds. Under **Internet links → Setup** say how long a short one is, in
 seconds or minutes, and choose either or both:
 
 - **Resolve short outages by themselves.** Once the link is back, a short outage becomes
-  **Auto** and needs no SR. It still counts in the uptime. One with an SR, a cause, notes or
+  **Auto**. Its details are filled in: cause **Short drop**, what fixed it, and SR **Not
+  needed**. It still counts in the uptime. One with an SR, a cause, notes or
   files is left for you, and so is one somebody reopened. If a late message shows it lasted
-  longer, **Auto** is taken away.
+  longer, **Auto** and those details are taken away.
 - **Wait before saying a link is down.** Nobody is told until the outage has lasted longer
   than a short one. If the link is back before that, nobody is told at all. An outage
   recorded by hand is always told at once.

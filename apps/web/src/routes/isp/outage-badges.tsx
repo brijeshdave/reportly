@@ -28,10 +28,6 @@ export const ResolvedBadge = ({ outage }: { outage: IspOutage }) => (
 );
 
 export function SrBadge({ outage }: { outage: IspOutage }) {
-  // Nobody is going to raise one for an outage that closed by itself.
-  if (outage.state === "auto" && outage.srState === "none") {
-    return <span className="text-muted-foreground">—</span>;
-  }
   const closed = outage.srState === "closed" ? " (closed)" : "";
   return (
     <Badge tone={SR_TONES[outage.srState]}>

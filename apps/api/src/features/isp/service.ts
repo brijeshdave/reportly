@@ -850,7 +850,7 @@ export async function setResolved(
     id,
     resolved
       ? { resolvedHow: "manual", resolvedAt: now, resolvedBy: ctx.userId }
-      : { resolvedHow: null, resolvedAt: null, resolvedBy: null, reopenedAt: now },
+      : { ...repo.AS_OPEN, reopenedAt: now },
   );
   return outage(ctx, companyId, id);
 }

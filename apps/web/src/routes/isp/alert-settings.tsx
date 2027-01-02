@@ -138,7 +138,7 @@ function Editor({ initial }: { initial: IspAlerts }) {
         {tick(
           "autoResolve",
           "Resolve short outages by themselves",
-          "Once the link is back. They need no SR, still count in the uptime, and show as Auto.",
+          "Once the link is back. They show as Auto with the cause filled in, need no SR, and still count in the uptime.",
         )}
         {tick(
           "holdAlerts",
