@@ -92,7 +92,7 @@ function session(permissions: string[]): Session {
   };
 }
 
-function renderList(permissions: string[]) {
+function renderList(permissions: string[], area?: string) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
@@ -100,7 +100,7 @@ function renderList(permissions: string[]) {
   return render(
     <QueryClientProvider client={queryClient}>
       <Suspense fallback={null}>
-        <ReportsListPage />
+        <ReportsListPage area={area} />
       </Suspense>
     </QueryClientProvider>,
   );
@@ -130,6 +130,20 @@ describe("ReportsListPage", () => {
   it("shows New report to a manager", async () => {
     renderList([PERMISSIONS.REPORTS_VIEW_JOURNAL, PERMISSIONS.REPORTS_MANAGE]);
     expect(await screen.findByRole("button", { name: /new report/i })).toBeInTheDocument();
+  });
+
+  it("opens the area a link asks for, whatever was looked at last", async () => {
+    localStorage.setItem("reportly.reports.tab", "Print log");
+    const isp = view({ id: "v4", name: "Internet outages" });
+    const printed = view({ id: "v5", name: "Pages by day" });
+    fetchReportViews.mockResolvedValue([
+      { ...isp, definition: { ...isp.definition, source: "isp_outages" } },
+      { ...printed, definition: { ...printed.definition, source: "print_log_daily" } },
+    ]);
+    renderList([PERMISSIONS.REPORTS_VIEW_JOURNAL], "Internet links");
+    expect(await screen.findByText("Internet outages")).toBeInTheDocument();
+    expect(screen.queryByText("Pages by day")).toBeNull();
+    expect(localStorage.getItem("reportly.reports.tab")).toBe("Internet links");
   });
 
   it("comes back to the area last looked at, unless it has gone", async () => {

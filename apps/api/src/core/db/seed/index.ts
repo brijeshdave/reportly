@@ -1539,6 +1539,11 @@ export const SYSTEM_REPORT_VIEWS: {
     definition: def({ source: "isp_sr", range: "this_month", grouping: "none" }),
   },
   {
+    name: "Internet service request history",
+    description: "Every update, closing and reopening this month, and who made it.",
+    definition: def({ source: "isp_sr_history", range: "this_month", grouping: "none" }),
+  },
+  {
     name: "Internet providers compared",
     description: "Uptime and average time to fix this month, by provider.",
     definition: def({ source: "isp_providers", range: "this_month", grouping: "none" }),

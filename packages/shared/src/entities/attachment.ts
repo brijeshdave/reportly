@@ -17,6 +17,7 @@ export const ATTACHMENT_OWNER_TYPES = [
   "task",
   "routine-completion",
   "isp-outage",
+  "isp-sr",
 ] as const;
 export type AttachmentOwnerType = (typeof ATTACHMENT_OWNER_TYPES)[number];
 export const attachmentOwnerTypeSchema = z.enum(ATTACHMENT_OWNER_TYPES);

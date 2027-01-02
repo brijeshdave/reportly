@@ -118,6 +118,11 @@ rate limited by address and by link, and all it can do is say up or down.
 (`features/isp/timeline.ts`) are derived from it, so a late signal just works them out
 again; an outage keeps its row, and so its SR, when its times move.
 
+A service request is its own row (`isp_srs`) that outages point to, and `isp_sr_updates` is
+only ever added to. `settle` in `features/isp/repo.ts` marks short outages Auto inside the
+same transaction as the signal. `down_told_at` on an outage is claimed with one `UPDATE`, so a
+held alert is sent once whether the timed check or the five-minute one gets there first.
+
 ### Why does a memo answer 404 rather than 403?
 
 That somebody has been given a warning is itself private, so whoever may not read a memo

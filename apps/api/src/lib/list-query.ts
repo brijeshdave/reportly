@@ -31,6 +31,8 @@ export interface ListConfig {
    * finds the printers at Kosamba. Filter only, and always as "contains".
    */
   search?: Record<string, SQL>;
+  /** Fields worked out rather than stored. Sorted and filtered like a column. */
+  computed?: Record<string, SQL>;
   /** Column to sort by when the query omits sortBy. */
   defaultSort: AnyColumn;
   /**
@@ -126,20 +128,24 @@ export interface ListParts {
 }
 
 export function buildListParts(config: ListConfig, query: ResolvedListQuery): ListParts {
+  // A worked-out field compares and sorts like a column. The operators accept both, but only
+  // through separate overloads, so it is passed on as one.
+  const known = (name: string) =>
+    (config.columns[name] ?? config.computed?.[name]) as AnyColumn | undefined;
   const conditions = query.filters
     .map((f) => {
       const text = config.search?.[f.field];
       if (text) return everyWord(text, f.value);
-      const column = config.columns[f.field];
+      const column = known(f.field);
       return column ? condition(column, f) : undefined;
     })
     .filter((c): c is SQL => c !== undefined);
 
   // The field being sorted on, whether it was asked for or defaulted to. Held as a
   // name rather than a column so `sortAs` can be consulted for it.
-  const field = query.sortBy && config.columns[query.sortBy] ? query.sortBy : config.defaultSortBy;
+  const field = query.sortBy && known(query.sortBy) ? query.sortBy : config.defaultSortBy;
   const target: AnyColumn | SQL =
-    (field ? (config.sortAs?.[field] ?? config.columns[field]) : undefined) ?? config.defaultSort;
+    (field ? (config.sortAs?.[field] ?? known(field)) : undefined) ?? config.defaultSort;
 
   const primary = query.sortDir === "desc" ? desc(target) : asc(target);
   // Composed into one expression rather than returned as a list: every caller

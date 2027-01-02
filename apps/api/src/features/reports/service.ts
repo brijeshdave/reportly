@@ -34,6 +34,7 @@ import {
   SHIFT_ROSTER_COLUMNS,
   ERROR_CODES,
   can,
+  chosenColumns,
   civilDay,
   isOnTime,
   occurrenceDates,
@@ -1756,7 +1757,11 @@ async function runByDay(
     civilDay(new Date(to.getTime() - 1), timeZone),
     definition.filters,
   );
-  return oneGroup(label, rows, columns);
+  return oneGroup(
+    label,
+    rows,
+    isIspSource(definition.source) ? chosenColumns(definition.source, definition.columns) : columns,
+  );
 }
 
 /** One ungrouped block — every cartridge report is a flat table. */

@@ -73,6 +73,7 @@ export function reportToHtml(result: ReportResult): string {
      push the table wider than the paper. */
   table { width: 100%; border-collapse: collapse; table-layout: fixed; }
   th, td { text-align: left; padding: 4px 6px; vertical-align: top; border-bottom: 1px solid #e5e5e5; word-break: break-word; overflow-wrap: anywhere; }
+  td { white-space: pre-line; }
   th { background: #efefef; font-size: 10px; text-transform: uppercase; letter-spacing: .03em; }
   tr.group td { background: #f6f6f6; font-weight: 700; padding-top: 9px; }
   tr.subtotal td { font-style: italic; color: #555; border-bottom: 1px solid #ccc; }

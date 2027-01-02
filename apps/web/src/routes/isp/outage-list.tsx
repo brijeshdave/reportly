@@ -1,249 +1,203 @@
 // Author: Brijesh Dave <https://github.com/brijeshdave>
-// Every outage in a span, and the drawer where its SR and cause are written down.
+// Every outage, with filters on all that is known about it and its link.
 import {
   ISP_CAUSES,
   ISP_CAUSE_LABELS,
   type IspOutage,
-  PERMISSIONS,
-  type UpdateOutage,
+  OUTAGE_SR_LABELS,
+  OUTAGE_SR_STATES,
+  OUTAGE_STATES,
+  OUTAGE_STATE_LABELS,
   formatDateTime,
-  formatDurationMinutes,
-  updateOutageSchema,
+  formatSeconds,
 } from "@reportly/shared";
-import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleCheck } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
-import { AttachmentsPanel } from "@/components/attachments-panel.js";
-import { usePermission } from "@/components/can.js";
-import { DetailDrawer } from "@/components/detail-drawer.js";
-import { SpanFilter, useSpan } from "@/components/span-filter.js";
-import { ErrorAlert } from "@/components/ui/error-alert.js";
-import { Field, Input, Select, Spinner, Textarea } from "@/components/ui/form.js";
-import { Badge, Button, Card, EmptyState } from "@/components/ui/primitives.js";
-import { useForm } from "@/hooks/use-form.js";
-import { fromLocalInput, toLocalInput } from "@/lib/local-input.js";
-import { fetchOutages, updateOutage } from "@/services/isp.js";
+import { DataTable, type TableColumn } from "@/components/data-table/data-table.js";
+import type { FilterDef } from "@/components/data-table/filter-sidebar.js";
+import { useListResource } from "@/hooks/use-list-resource.js";
+import { ResolvedBadge, SrBadge } from "@/routes/isp/outage-badges.js";
+import { OutageDrawer } from "@/routes/isp/outage-drawer.js";
+import { RaiseSr } from "@/routes/isp/raise-sr.js";
+import { linkFilters, useLinks } from "@/routes/isp/use-isp.js";
 
-const lasted = (o: IspOutage) =>
-  o.minutes < 1 ? "Under a minute" : formatDurationMinutes(o.minutes);
+const none = <span className="text-muted-foreground">—</span>;
 
-function SrBadge({ outage }: { outage: IspOutage }) {
-  if (outage.srStatus === "raised") {
-    return <Badge tone="info">{outage.srNumber ? `SR ${outage.srNumber}` : "SR raised"}</Badge>;
-  }
-  if (outage.srStatus === "not-needed") return <Badge>SR not needed</Badge>;
-  return <Badge tone="warning">No SR</Badge>;
-}
+const columnsWith = (open: (outage: IspOutage) => void): TableColumn<IspOutage>[] => [
+  {
+    id: "linkName",
+    accessorKey: "linkName",
+    header: "Link",
+    cell: ({ row: { original: o } }) => (
+      <button
+        type="button"
+        className="text-left font-medium hover:underline"
+        aria-label={`Open the outage of ${o.linkName} at ${formatDateTime(o.startedAt)}`}
+        onClick={() => open(o)}
+      >
+        {o.linkName}
+      </button>
+    ),
+  },
+  {
+    id: "state",
+    accessorKey: "state",
+    header: "Resolved",
+    cell: ({ row: { original: o } }) => (
+      <>
+        <ResolvedBadge outage={o} />
+        {o.resolvedByName ? (
+          <span className="block text-xs text-muted-foreground">{o.resolvedByName}</span>
+        ) : null}
+      </>
+    ),
+  },
+  {
+    id: "srNumber",
+    accessorKey: "srNumber",
+    header: "SR",
+    cell: ({ row }) => <SrBadge outage={row.original} />,
+  },
+  {
+    id: "startedAt",
+    accessorKey: "startedAt",
+    header: "Went down",
+    cell: ({ row }) => formatDateTime(row.original.startedAt),
+  },
+  {
+    id: "endedAt",
+    accessorKey: "endedAt",
+    header: "Came back",
+    cell: ({ row }) => (row.original.endedAt ? formatDateTime(row.original.endedAt) : none),
+  },
+  {
+    id: "seconds",
+    accessorKey: "seconds",
+    header: "Lasted",
+    cell: ({ row }) => formatSeconds(row.original.seconds),
+  },
+  {
+    id: "cause",
+    accessorKey: "cause",
+    header: "Cause",
+    cell: ({ row }) => (row.original.cause ? ISP_CAUSE_LABELS[row.original.cause] : none),
+  },
+  { id: "provider", accessorKey: "provider", header: "Provider" },
+  {
+    id: "locationName",
+    accessorKey: "locationName",
+    header: "Site",
+    cell: ({ row }) => row.original.locationName ?? none,
+  },
+  {
+    id: "circuitId",
+    accessorKey: "circuitId",
+    header: "Circuit ID",
+    cell: ({ row }) => row.original.circuitId ?? none,
+  },
+  {
+    id: "resolvedAt",
+    accessorKey: "resolvedAt",
+    header: "Resolved at",
+    cell: ({ row }) => (row.original.resolvedAt ? formatDateTime(row.original.resolvedAt) : none),
+  },
+  ...(["resolution", "remarks"] as const).map((id): TableColumn<IspOutage> => ({
+    id,
+    accessorKey: id,
+    header: id === "resolution" ? "What fixed it" : "Remarks",
+    wrap: true,
+    enableSorting: false,
+    cell: ({ row }) => row.original[id] ?? none,
+  })),
+];
+
+const choices = <T extends string>(values: readonly T[], labels: Record<T, string>) =>
+  values.map((value) => ({ value, label: labels[value] }));
+
+const OWN_FILTERS: FilterDef[] = [
+  { field: "startedAt", label: "Went down", kind: "daterange" },
+  {
+    field: "state",
+    label: "Resolved",
+    kind: "multiselect",
+    options: choices(OUTAGE_STATES, OUTAGE_STATE_LABELS),
+  },
+  {
+    field: "srState",
+    label: "Service request",
+    kind: "multiselect",
+    options: choices(OUTAGE_SR_STATES, OUTAGE_SR_LABELS),
+  },
+  { field: "srNumber", label: "SR number", kind: "text" },
+  {
+    field: "cause",
+    label: "Cause",
+    kind: "multiselect",
+    options: choices(ISP_CAUSES, ISP_CAUSE_LABELS),
+  },
+  { field: "seconds", label: "Lasted at least (seconds)", kind: "number", op: "gte" },
+  { field: "resolvedBy", label: "Resolved by", kind: "people" },
+  { field: "endedAt", label: "Came back", kind: "daterange" },
+];
 
 export function OutageList() {
-  const span = useSpan();
-  const { from, to, locationId } = span;
-  const [onlyOpen, setOnlyOpen] = useState(false);
-  const [openId, setOpenId] = useState<string | null>(null);
-  const outages = useQuery({
-    queryKey: ["isp", "outages", from, to, locationId],
-    queryFn: () => fetchOutages({ from, to, locationId: locationId || undefined }),
-    enabled: span.usable,
-    placeholderData: keepPreviousData,
+  const list = useListResource<IspOutage>({
+    resource: "isp-outages",
+    path: "/isp/outages",
+    initial: { sortBy: "startedAt", sortDir: "desc" },
   });
-  const rows = (outages.data ?? []).filter((o) => !onlyOpen || o.srStatus === null);
-  const open = outages.data?.find((o) => o.id === openId);
+  const links = useLinks().data;
+  const [open, setOpen] = useState<IspOutage | null>(null);
+  const [raising, setRaising] = useState<IspOutage | null>(null);
+  const columns = useMemo(() => columnsWith(setOpen), []);
+  const filterDefs = useMemo(() => [...OWN_FILTERS, ...linkFilters(links ?? [])], [links]);
 
   return (
-    <div className="flex flex-col gap-4">
-      <SpanFilter span={span} busy={outages.isFetching} />
-      <label className="flex items-center gap-1.5 self-start text-sm">
-        <input type="checkbox" checked={onlyOpen} onChange={(e) => setOnlyOpen(e.target.checked)} />
-        Only those with nothing said about an SR
-      </label>
-      {outages.error ? <ErrorAlert error={outages.error} /> : null}
-      {outages.data && rows.length === 0 ? (
-        <EmptyState icon={CircleCheck} title="No outages here" />
+    <>
+      <DataTable
+        {...list}
+        columns={columns}
+        filterDefs={filterDefs}
+        quickSearch={{ field: "search", placeholder: "Link, provider, circuit ID, SR number…" }}
+        initialColumnVisibility={{
+          circuitId: false,
+          resolvedAt: false,
+          resolution: false,
+          remarks: false,
+        }}
+        emptyTitle="No outages here"
+        emptyDescription="They appear when a monitoring tool, or somebody, says a link is down."
+        renderCard={(o) => (
+          <button
+            type="button"
+            className="flex w-full items-start justify-between gap-3 text-left"
+            onClick={() => setOpen(o)}
+          >
+            <span className="min-w-0">
+              <span className="block truncate text-sm font-medium">{o.linkName}</span>
+              <span className="text-xs text-muted-foreground">
+                {formatDateTime(o.startedAt)} · {formatSeconds(o.seconds)}
+              </span>
+            </span>
+            <span className="flex flex-col items-end gap-1">
+              <ResolvedBadge outage={o} />
+              <SrBadge outage={o} />
+            </span>
+          </button>
+        )}
+      />
+      {open ? (
+        <OutageDrawer
+          key={open.id}
+          row={open}
+          onClose={() => setOpen(null)}
+          onRaise={(outage) => {
+            setOpen(null);
+            setRaising(outage);
+          }}
+        />
       ) : null}
-      {rows.length > 0 ? (
-        <Card className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="text-left text-xs text-muted-foreground">
-              <tr>
-                {["Link", "Went down", "Came back", "Lasted", "Cause", "SR"].map((h) => (
-                  <th key={h} className="whitespace-nowrap px-4 py-3 font-medium">
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {rows.map((o) => (
-                <tr key={o.id}>
-                  <td className="px-4 py-2">
-                    <button
-                      type="button"
-                      className="text-left font-medium hover:underline"
-                      aria-label={`Open the outage of ${o.linkName} at ${formatDateTime(o.startedAt)}`}
-                      onClick={() => setOpenId(o.id)}
-                    >
-                      {o.linkName}
-                    </button>
-                    <div className="text-xs text-muted-foreground">
-                      {[o.provider, o.locationName].filter(Boolean).join(" · ")}
-                    </div>
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-2">{formatDateTime(o.startedAt)}</td>
-                  <td className="whitespace-nowrap px-4 py-2">
-                    {o.endedAt ? (
-                      formatDateTime(o.endedAt)
-                    ) : (
-                      <Badge tone="danger">Still down</Badge>
-                    )}
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-2">{lasted(o)}</td>
-                  <td className="px-4 py-2">{o.cause ? ISP_CAUSE_LABELS[o.cause] : "—"}</td>
-                  <td className="whitespace-nowrap px-4 py-2">
-                    <SrBadge outage={o} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </Card>
-      ) : null}
-      {open ? <OutageDrawer key={open.id} outage={open} onClose={() => setOpenId(null)} /> : null}
-    </div>
-  );
-}
-
-type Values = Record<
-  | "cause"
-  | "srStatus"
-  | "srNumber"
-  | "srRaisedAt"
-  | "providerContact"
-  | "providerResponse"
-  | "resolution"
-  | "remarks",
-  string
->;
-
-function OutageDrawer({ outage, onClose }: { outage: IspOutage; onClose: () => void }) {
-  const queryClient = useQueryClient();
-  const canLog = usePermission(PERMISSIONS.ISP_LOG);
-  const canRead = usePermission(PERMISSIONS.ATTACHMENTS_READ);
-  const canWrite = usePermission(PERMISSIONS.ATTACHMENTS_WRITE);
-  const form = useForm<Values, UpdateOutage>({
-    schema: updateOutageSchema,
-    initial: {
-      cause: outage.cause ?? "",
-      srStatus: outage.srStatus ?? "",
-      srNumber: outage.srNumber ?? "",
-      srRaisedAt: toLocalInput(outage.srRaisedAt),
-      providerContact: outage.providerContact ?? "",
-      providerResponse: outage.providerResponse ?? "",
-      resolution: outage.resolution ?? "",
-      remarks: outage.remarks ?? "",
-    },
-    toPayload: (v) => {
-      const raised = v.srStatus === "raised";
-      return {
-        cause: v.cause || null,
-        srStatus: v.srStatus || null,
-        srNumber: raised ? v.srNumber || null : null,
-        srRaisedAt: raised ? fromLocalInput(v.srRaisedAt) : null,
-        providerContact: v.providerContact || null,
-        providerResponse: v.providerResponse || null,
-        resolution: v.resolution || null,
-        remarks: v.remarks || null,
-      };
-    },
-    submit: (input) => updateOutage(outage.id, input),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["isp"] });
-      onClose();
-    },
-  });
-  return (
-    <DetailDrawer
-      label={`Outage of ${outage.linkName}`}
-      onClose={onClose}
-      header={
-        <div>
-          <h2 className="font-semibold">{outage.linkName}</h2>
-          <p className="text-xs text-muted-foreground">
-            {formatDateTime(outage.startedAt)} ·{" "}
-            {outage.endedAt ? lasted(outage) : `Still down, ${lasted(outage).toLowerCase()}`}
-          </p>
-        </div>
-      }
-    >
-      <form {...form.formProps} className="p-5">
-        <fieldset disabled={!canLog} className="space-y-4">
-          {form.formError ? <ErrorAlert error={form.formError} /> : null}
-          <Field label="Service request" error={form.errorFor("srStatus")}>
-            {(props) => (
-              <Select {...props} {...form.register("srStatus")}>
-                <option value="">Nothing said yet</option>
-                <option value="raised">Raised with the provider</option>
-                <option value="not-needed">Not needed</option>
-              </Select>
-            )}
-          </Field>
-          {form.values.srStatus === "raised" ? (
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="SR number" error={form.errorFor("srNumber")}>
-                {(props) => <Input {...props} {...form.register("srNumber")} />}
-              </Field>
-              <Field label="Raised at" required error={form.errorFor("srRaisedAt")}>
-                {(props) => (
-                  <Input {...props} {...form.register("srRaisedAt")} type="datetime-local" />
-                )}
-              </Field>
-            </div>
-          ) : null}
-          {outage.srRaisedByName ? (
-            <p className="text-xs text-muted-foreground">Raised by {outage.srRaisedByName}</p>
-          ) : null}
-          <Field label="Cause" error={form.errorFor("cause")}>
-            {(props) => (
-              <Select {...props} {...form.register("cause")}>
-                <option value="">Not known yet</option>
-                {ISP_CAUSES.map((cause) => (
-                  <option key={cause} value={cause}>
-                    {ISP_CAUSE_LABELS[cause]}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
-          <Field label="Who you spoke to" error={form.errorFor("providerContact")}>
-            {(props) => <Input {...props} {...form.register("providerContact")} />}
-          </Field>
-          <Field label="What the provider said" error={form.errorFor("providerResponse")}>
-            {(props) => <Textarea {...props} {...form.register("providerResponse")} rows={2} />}
-          </Field>
-          <Field label="What fixed it" error={form.errorFor("resolution")}>
-            {(props) => <Textarea {...props} {...form.register("resolution")} rows={2} />}
-          </Field>
-          <Field label="Remarks" error={form.errorFor("remarks")}>
-            {(props) => <Textarea {...props} {...form.register("remarks")} rows={2} />}
-          </Field>
-          {canLog ? (
-            <Button type="submit" disabled={form.submitting}>
-              {form.submitting ? <Spinner /> : null}
-              Save
-            </Button>
-          ) : null}
-        </fieldset>
-      </form>
-      {canRead ? (
-        <div className="border-t border-border p-5">
-          <AttachmentsPanel
-            ownerType="isp-outage"
-            ownerId={outage.id}
-            canWrite={canWrite && canLog}
-            locked={false}
-          />
-        </div>
-      ) : null}
-    </DetailDrawer>
+      {raising ? <RaiseSr outage={raising} onClose={() => setRaising(null)} /> : null}
+    </>
   );
 }

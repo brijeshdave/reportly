@@ -14,7 +14,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowRight, Copy, FileBarChart, Pencil, Plus, Search, Trash2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { usePermission } from "@/components/can.js";
 import { ConfirmDialog } from "@/components/confirm-dialog.js";
@@ -29,14 +29,24 @@ type Tab = "All" | ReportDomain;
 const isTab = (value: string): value is Tab =>
   value === "All" || (REPORT_DOMAINS as readonly string[]).includes(value);
 
-export function ReportsListPage() {
+/** `area` is the one a link asked for, which wins over the one last looked at. */
+export function ReportsListPage({ area }: { area?: string }) {
   const canManage = usePermission(PERMISSIONS.REPORTS_MANAGE);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
   const views = useQuery({ queryKey: ["report-views"], queryFn: fetchReportViews });
   // Remembered, so coming back from a report returns to the area it was opened from.
-  const [chosen, setTab] = useLocalPreference<Tab>("reportly.reports.tab", "All", isTab);
+  const [remembered, remember] = useLocalPreference<Tab>("reportly.reports.tab", "All", isTab);
+  const asked = area !== undefined && isTab(area) ? area : null;
+  const chosen = asked ?? remembered;
+  useEffect(() => {
+    if (asked) remember(asked);
+  }, [asked, remember]);
+  const setTab = (next: Tab) => {
+    remember(next);
+    if (asked) void navigate({ to: "/reports", search: {}, replace: true });
+  };
   const [search, setSearch] = useState("");
   const [confirmDelete, setConfirmDelete] = useState<ReportView | null>(null);
 

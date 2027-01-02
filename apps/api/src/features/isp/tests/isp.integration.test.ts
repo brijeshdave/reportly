@@ -10,6 +10,7 @@ import { resetSuperadmin } from "@/core/auth/reset-superadmin.js";
 import { db } from "@/core/db/index.js";
 import {
   auditEvents,
+  companies,
   groupRoles,
   groupUsers,
   groups,
@@ -30,6 +31,7 @@ import { resetDb } from "../../../../test/reset-db.js";
 
 const COMPANY = "11111111-1111-1111-1111-111111111111";
 const PASSWORD = "Str0ng!Passw0rd-77";
+const OTHER = "99999999-9999-4999-8999-999999999999";
 const LOGIN = "pppoe-do-not-leak";
 const HOUR = 3_600_000;
 
@@ -81,6 +83,24 @@ const at = (time: Date) => time.toISOString();
 /** An instant yesterday, in the company's own day. */
 const yesterday = (hour: number) => new Date(midnight.getTime() - (24 - hour) * HOUR);
 
+const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+const raise = (input: object, who = editor) =>
+  as(who, "POST", "/isp/requests", { linkId, raisedAt: at(new Date()), ...input });
+const outagesWith = async (...filters: object[]) => {
+  const query = new URLSearchParams({ filters: JSON.stringify(filters) });
+  const res = await as(editor, "GET", `/isp/outages?${query}`);
+  expect(res.statusCode, res.body).toBe(200);
+  return res.json();
+};
+const settings = async (input: object) => {
+  const res = await as(admin, "PUT", "/isp/settings", {
+    srAfterMinutes: 30,
+    expiryNoticeDays: 30,
+    ...input,
+  });
+  expect(res.statusCode, res.body).toBe(200);
+};
+
 const queued = async (type: string) =>
   (await getNotificationQueue().getJobs(["waiting", "delayed"]))
     .map((job) => job.data)
@@ -97,6 +117,8 @@ beforeEach(async () => {
     provider: "Airtel",
     monitorId: "10",
     slaPercent: 99,
+    circuitId: "CKT-1",
+    details: { supportPhone: "1800" },
     credentials: { pppoeUser: "ho@isp", pppoePassword: LOGIN },
   });
   expect(made.statusCode, made.body).toBe(201);
@@ -442,7 +464,8 @@ describe("late signals and finished days", () => {
     const [outage] = await db.select().from(ispOutages);
     await as(editor, "PUT", `/isp/outages/${outage!.id}`, {
       cause: "power",
-      srStatus: "not-needed",
+      srId: null,
+      srNotNeeded: true,
     });
     // It had in fact come back at eleven. Told of now, a day late.
     await getNotificationQueue().drain(true);
@@ -473,36 +496,21 @@ describe("dealing with an outage", () => {
     ]);
   });
 
-  it("records the SR, who raised it, and lets go when it is taken back", async () => {
-    await call({ status: "down", time: at(new Date(Date.now() - 40 * 60_000)) });
-    const url = `/isp/outages/${(await db.select().from(ispOutages))[0]!.id}`;
-    const missing = await as(editor, "PUT", url, { cause: null, srStatus: "raised" });
-    expect(missing.json().error.fields.srRaisedAt).toBe("When was it raised?");
-    const saved = await as(editor, "PUT", url, {
-      cause: "fibre-cut",
-      srStatus: "raised",
-      srNumber: "SR-1",
-      srRaisedAt: at(new Date(Date.now() - 20 * 60_000)),
-      providerResponse: "Splicing",
-    });
-    expect(saved.statusCode, saved.body).toBe(200);
-    expect(saved.json()).toMatchObject({ srNumber: "SR-1", srRaisedByName: "Editor" });
-    await runIspChecks();
-    expect(await queued("isp.no-sr")).toHaveLength(0);
-    const taken = await as(editor, "PUT", url, { cause: null, srStatus: null });
-    expect(taken.json()).toMatchObject({ srNumber: null, srRaisedByName: null });
-  });
-
   it("agrees between the graphs and every report", async () => {
     await call({ status: "up", time: at(yesterday(0)) });
     await call({ status: "down", time: at(yesterday(10)) });
     const [outage] = await db.select().from(ispOutages);
     await call({ status: "up", time: at(yesterday(12)) });
+    const raised = await raise({
+      number: "SR-7",
+      raisedAt: at(new Date(yesterday(10).getTime() + HOUR / 2)),
+      outageIds: [outage!.id],
+      note: "Looking into it",
+    });
     await as(editor, "PUT", `/isp/outages/${outage!.id}`, {
       cause: "provider",
-      srStatus: "raised",
-      srNumber: "SR-7",
-      srRaisedAt: at(new Date(yesterday(10).getTime() + HOUR / 2)),
+      srId: raised.json().id,
+      srNotNeeded: false,
     });
     await runIspChecks();
     const from = addDays(today, -1);
@@ -517,7 +525,7 @@ describe("dealing with an outage", () => {
     expect(summary.uptime).toBeCloseTo((22 / 24) * 100);
     expect(summary.byHour[10]).toEqual({ label: "10", value: 1 });
 
-    const run = async (source: string) => {
+    const run = async (source: string, columns?: string[], ispLinkId?: string[]) => {
       const res = await as(admin, "POST", "/reports/run", {
         definition: {
           source,
@@ -525,10 +533,13 @@ describe("dealing with an outage", () => {
           from: at(yesterday(0)),
           to: at(new Date(midnight.getTime() + 24 * HOUR)),
           grouping: "none",
-          filters: {},
+          columns,
+          filters: { ispLinkId },
         },
       });
       expect(res.statusCode, res.body).toBe(200);
+      expect(res.body).not.toContain(LOGIN);
+      if (columns) expect(res.json().meta.columns).toEqual(columns);
       return res.json().groups[0].rows.map((r: { cells: object }) => r.cells);
     };
     const same = { uptime: "91.67%", downtime: "2h", outages: "1" };
@@ -538,7 +549,185 @@ describe("dealing with an outage", () => {
     expect((await run("isp_sla"))[0]).toMatchObject({ slaTarget: "99%", slaMet: "Missed" });
     expect((await run("isp_sr"))[0]).toMatchObject({ srDelay: "30m", srToFix: "1h 30m" });
     expect((await run("isp_outages"))[0]).toMatchObject({ lasted: "2h", srNumber: "SR-7" });
+    // Asked for, whatever is known about the link comes with it.
+    const wanted = ["ispLink", "circuitId", "srNumber", "link:supportPhone"];
+    expect((await run("isp_outages", wanted))[0]).toMatchObject({
+      circuitId: "CKT-1",
+      "link:supportPhone": "1800",
+    });
+    const history = await run("isp_sr_history");
+    expect(history).toHaveLength(1);
+    expect(history[0]).toMatchObject({ srUpdateText: "Looking into it", srUpdateBy: "Editor" });
+    expect(await run("isp_outages", undefined, [OTHER])).toHaveLength(0);
     expect((await run("isp_sites"))[0]).toMatchObject({ noLink: "2h", outages: "1" });
+  });
+});
+
+describe("short outages", () => {
+  const outage = async () => (await outagesWith()).data[0];
+
+  it("resolves one by itself, and takes that back once it proves longer", async () => {
+    await settings({ shortSeconds: 120, autoResolve: true });
+    await call({ status: "down", time: at(ago(30)) });
+    expect(await outage()).toMatchObject({ state: "down" });
+    await call({ status: "up", time: at(ago(29)) });
+    expect(await outage()).toMatchObject({ state: "auto", seconds: 60, resolvedByName: null });
+    // Told late that it had already gone down ten minutes before.
+    await call({ status: "down", time: at(ago(40)) });
+    expect(await outage()).toMatchObject({ state: "open", resolvedAt: null });
+  });
+
+  it("leaves one longer than the limit, and any at all while switched off", async () => {
+    await settings({ shortSeconds: 120, autoResolve: true });
+    await call({ status: "down", time: at(ago(30)) });
+    await call({ status: "up", time: at(ago(20)) });
+    await settings({ shortSeconds: 120 });
+    await call({ status: "down", time: at(ago(10)) });
+    await call({ status: "up", time: at(ago(9)) });
+    expect((await outagesWith()).data.map((o: { state: string }) => o.state)).toEqual([
+      "open",
+      "open",
+    ]);
+  });
+
+  it("resolves and reopens by hand, and does not close what somebody opened", async () => {
+    await settings({ shortSeconds: 120, autoResolve: true });
+    await call({ status: "down", time: at(ago(10)) });
+    const put = async (resolved: boolean) =>
+      as(editor, "PUT", `/isp/outages/${(await outage()).id}/resolved`, { resolved });
+    expect((await put(true)).statusCode).toBe(400);
+    await call({ status: "up", time: at(ago(9)) });
+    expect((await put(false)).json()).toMatchObject({ state: "open" });
+    await call({ status: "up", time: at(ago(9.5)) });
+    expect(await outage()).toMatchObject({ state: "open", seconds: 30 });
+    expect((await put(true)).json()).toMatchObject({ state: "manual", resolvedByName: "Editor" });
+  });
+
+  it("finds the past ones, and leaves those somebody has written on", async () => {
+    for (const minutes of [50, 40, 30]) {
+      await call({ status: "down", time: at(ago(minutes)) });
+      await call({ status: "up", time: at(ago(minutes - 1)) });
+    }
+    const [newest, , oldest] = (await outagesWith({ field: "srState", op: "eq", value: "none" }))
+      .data;
+    await raise({ outageIds: [newest.id] });
+    await as(editor, "PUT", `/isp/outages/${oldest.id}`, {
+      cause: "power",
+      srId: null,
+      srNotNeeded: false,
+    });
+    expect((await as(editor, "GET", "/isp/outages/short")).statusCode).toBe(403);
+    expect((await as(admin, "GET", "/isp/outages/short")).json()).toEqual({ count: 1 });
+    expect((await as(admin, "POST", "/isp/outages/short")).json()).toEqual({ count: 1 });
+    expect((await outagesWith({ field: "state", op: "in", value: ["auto"] })).total).toBe(1);
+  });
+
+  it("waits before saying a link is down, and stays quiet about a short one", async () => {
+    await settings({ shortSeconds: 300, holdAlerts: true });
+    await call({ status: "down", time: at(ago(3)) });
+    await runIspChecks();
+    await call({ status: "up", time: at(ago(1)) });
+    expect(await queued("isp.down")).toHaveLength(0);
+    expect(await queued("isp.restored")).toHaveLength(0);
+
+    await call({ status: "down", time: at(new Date()) });
+    expect(await queued("isp.down")).toHaveLength(0);
+    const later = new Date(Date.now() + 6 * 60_000);
+    await runIspChecks(later);
+    await runIspChecks(later);
+    expect(await queued("isp.down")).toHaveLength(1);
+  });
+});
+
+describe("service requests", () => {
+  const twice = async () => {
+    for (const minutes of [50, 40]) {
+      await call({ status: "down", time: at(ago(minutes)) });
+      await call({ status: "up", time: at(ago(minutes - 5)) });
+    }
+    return (await outagesWith()).data.map((o: { id: string }) => o.id) as string[];
+  };
+
+  it("covers several outages, takes updates from anybody, closes and reopens", async () => {
+    const ids = await twice();
+    const raised = await raise({ number: "SR-1", contact: "Ravi", outageIds: ids });
+    expect(raised.statusCode, raised.body).toBe(201);
+    const url = `/isp/requests/${raised.json().id}`;
+    const post = (who: string, body: object) => as(who, "POST", `${url}/updates`, body);
+
+    expect((await post(editor, { action: "update" })).json().error.fields.body).toBe(
+      "Say what happened.",
+    );
+    await post(admin, { action: "update", body: "Team on site" });
+    expect((await queued("isp.sr"))[0]).toMatchObject({
+      title: "SR-1 for HO Fibre was updated",
+      link: url,
+    });
+    const closed = await post(admin, { action: "close", resolveOutages: true });
+    expect(closed.json()).toMatchObject({ status: "closed", outages: 2, raisedByName: "Editor" });
+    expect(closed.json().closedByName).not.toBe("Editor");
+    expect(closed.json().outageList.map((o: { state: string }) => o.state)).toEqual([
+      "manual",
+      "manual",
+    ]);
+    expect((await post(editor, { action: "close" })).statusCode).toBe(409);
+    const open = await post(editor, { action: "reopen", body: "Down again" });
+    expect(open.json()).toMatchObject({ status: "open", closedAt: null, closedByName: null });
+    expect(open.json().history.map((u: { kind: string }) => u.kind)).toEqual([
+      "raised",
+      "update",
+      "closed",
+      "reopened",
+    ]);
+  });
+
+  it("takes the number later, notes the change, and refuses one already used", async () => {
+    const [first, second] = await twice();
+    await raise({ number: "SR-1", outageIds: [first] });
+    const bare = (await raise({ outageIds: [second] })).json();
+    const url = `/isp/requests/${bare.id}`;
+    const edit = (number: string) =>
+      as(editor, "PUT", url, { number, contact: null, raisedAt: bare.raisedAt });
+    expect((await edit("sr-1")).json().error.fields.number).toMatch(/already has an SR/);
+    expect((await edit("SR-2")).json().history.at(-1)).toMatchObject({
+      kind: "changed",
+      body: "SR number: none → SR-2",
+    });
+  });
+
+  it("refuses an outage that has one, and leaves nothing half made", async () => {
+    const [first, second] = await twice();
+    await raise({ number: "SR-1", outageIds: [first] });
+    expect((await raise({ number: "SR-2", outageIds: [first, second] })).statusCode).toBe(409);
+    expect((await as(editor, "GET", "/isp/requests")).json().total).toBe(1);
+    expect((await raise({ raisedAt: at(ago(-60)) })).json().error.fields.raisedAt).toBeTruthy();
+  });
+
+  it("finds outages and requests by what is known about them", async () => {
+    const [first] = await twice();
+    await raise({ number: "SR-77", outageIds: [first], note: "Splice broken near the gate" });
+    const word = (value: string) => ({ field: "search", op: "contains", value });
+    expect((await outagesWith(word("ckt-1 airtel"))).total).toBe(2);
+    expect((await outagesWith(word("sr-77"))).data).toMatchObject([{ id: first }]);
+    expect((await outagesWith({ field: "seconds", op: "gte", value: 301 })).total).toBe(0);
+    expect((await outagesWith({ field: "srState", op: "in", value: ["open"] })).total).toBe(1);
+    const recent = [at(ago(42)), at(new Date())];
+    expect((await outagesWith({ field: "startedAt", op: "between", value: recent })).total).toBe(1);
+    const filters = encodeURIComponent(JSON.stringify([word("splice gate")]));
+    const found = await as(editor, "GET", `/isp/requests?filters=${filters}&sortBy=raisedAt`);
+    expect(found.json()).toMatchObject({ total: 1, data: [{ number: "SR-77", updates: 1 }] });
+  });
+
+  it("is not there for another company", async () => {
+    const sr = (await raise({ number: "SR-1" })).json();
+    await db.insert(companies).values({ id: OTHER, name: "Other" });
+    await as(admin, "PUT", `/companies/${OTHER}/features/ispMonitoring`, { enabled: true });
+    const res = await app.inject({
+      method: "GET",
+      url: `${API_PREFIX}/isp/requests/${sr.id}`,
+      headers: { cookie: admin, "x-company-id": OTHER },
+    });
+    expect(res.statusCode).toBe(404);
   });
 });
 

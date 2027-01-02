@@ -1,6 +1,12 @@
 // Author: Brijesh Dave <https://github.com/brijeshdave>
 // Internet links service: the links, their webhooks, outages and figures.
 import type {
+  AddSrUpdate,
+  EditSr,
+  Filter,
+  IspSr,
+  IspSrDetail,
+  RaiseSr,
   IspAlerts,
   IspCredentials,
   IspEvent,
@@ -19,6 +25,7 @@ import type {
 
 import type { ImportOutcome } from "@/components/import-dialog.js";
 import { API_BASE, download, http } from "@/services/http.js";
+import { fetchList } from "@/services/list.js";
 
 type SpanQuery = {
   from: string;
@@ -61,7 +68,29 @@ export const fetchEvents = (id: string) => http.get<IspEvent[]>(`/isp/links/${id
 export const recordSignal = (id: string, input: RecordSignal) =>
   http.post<IspLink>(`/isp/links/${id}/events`, input);
 
-export const fetchOutages = (query: SpanQuery) => http.get<IspOutage[]>("/isp/outages", { query });
+export const fetchOutage = (id: string) => http.get<IspOutage>(`/isp/outages/${id}`);
+export const setOutageResolved = (id: string, resolved: boolean) =>
+  http.put<IspOutage>(`/isp/outages/${id}/resolved`, { resolved });
+/** Past outages short enough to be resolved by themselves. */
+export const countShortOutages = () => http.get<{ count: number }>("/isp/outages/short");
+export const resolveShortOutages = () => http.post<{ count: number }>("/isp/outages/short");
+
+/** The newest of something about one link, for choosing from. */
+const newest = async <T>(path: string, sortBy: string, filters: Filter[]): Promise<T[]> =>
+  (await fetchList<T>(path, { page: 1, pageSize: 20, sortBy, sortDir: "desc", filters })).data;
+const is = (field: string, value: string): Filter => ({ field, op: "eq", value });
+export const fetchOutagesWithoutSr = (linkId: string) =>
+  newest<IspOutage>("/isp/outages", "startedAt", [is("linkId", linkId), is("srState", "none")]);
+export const fetchOpenSrs = (linkId: string) =>
+  newest<IspSr>("/isp/requests", "raisedAt", [is("linkId", linkId), is("status", "open")]);
+
+const requests = "/isp/requests";
+export const fetchSr = (id: string) => http.get<IspSrDetail>(`${requests}/${id}`);
+export const raiseSr = (input: RaiseSr) => http.post<IspSrDetail>(requests, input);
+export const editSr = (id: string, input: EditSr) =>
+  http.put<IspSrDetail>(`${requests}/${id}`, input);
+export const addSrUpdate = (id: string, input: AddSrUpdate) =>
+  http.post<IspSrDetail>(`${requests}/${id}/updates`, input);
 export const updateOutage = (id: string, input: UpdateOutage) =>
   http.put<IspOutage>(`/isp/outages/${id}`, input);
 

@@ -33,6 +33,7 @@ const OWNER_PATHS: Record<AttachmentOwnerType, string> = {
   task: "tasks",
   "routine-completion": "routine-completions",
   "isp-outage": "isp/outages",
+  "isp-sr": "isp/requests",
 };
 
 const ownerPath = (ownerType: AttachmentOwnerType, ownerId: string) =>

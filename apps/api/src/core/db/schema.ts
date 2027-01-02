@@ -2427,6 +2427,54 @@ export const ispEvents = pgTable(
   (t) => [index("isp_events_link_idx").on(t.linkId, t.at)],
 );
 
+/** A service request raised with a provider about a link. */
+export const ispSrs = pgTable(
+  "isp_srs",
+  {
+    id: idPk(),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    linkId: uuid("link_id")
+      .notNull()
+      .references(() => ispLinks.id, { onDelete: "cascade" }),
+    /** The provider's, which often comes later than the call. */
+    number: text("number"),
+    /** 'open' | 'closed'. */
+    status: text("status").notNull().default("open"),
+    contact: text("contact"),
+    raisedAt: timestamp("raised_at", { withTimezone: true }).notNull(),
+    raisedBy: text("raised_by").references(() => users.id, { onDelete: "set null" }),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    closedBy: text("closed_by").references(() => users.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("isp_srs_number_unique").on(t.linkId, sql`lower(${t.number})`),
+    index("isp_srs_company_idx").on(t.companyId, t.raisedAt),
+  ],
+);
+
+/** What happened to a request, one row each. Only ever added to. */
+export const ispSrUpdates = pgTable(
+  "isp_sr_updates",
+  {
+    id: idPk(),
+    srId: uuid("sr_id")
+      .notNull()
+      .references(() => ispSrs.id, { onDelete: "cascade" }),
+    /** 'raised' | 'update' | 'changed' | 'closed' | 'reopened'. */
+    kind: text("kind").notNull(),
+    body: text("body"),
+    /** Who at the provider it came from. */
+    contact: text("contact"),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    byUser: text("by_user").references(() => users.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [index("isp_sr_updates_sr_idx").on(t.srId, t.at)],
+);
+
 /** One time a link was down, and what was done about it. */
 export const ispOutages = pgTable(
   "isp_outages",
@@ -2441,13 +2489,17 @@ export const ispOutages = pgTable(
     startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
     endedAt: timestamp("ended_at", { withTimezone: true }),
     cause: text("cause"),
-    /** 'raised' | 'not-needed', or null while nobody has said. */
-    srStatus: text("sr_status"),
-    srNumber: text("sr_number"),
-    srRaisedAt: timestamp("sr_raised_at", { withTimezone: true }),
-    srRaisedBy: text("sr_raised_by").references(() => users.id, { onDelete: "set null" }),
-    providerContact: text("provider_contact"),
-    providerResponse: text("provider_response"),
+    /** The request it is part of. Several outages of a link can share one. */
+    srId: uuid("sr_id").references(() => ispSrs.id, { onDelete: "set null" }),
+    srNotNeeded: boolean("sr_not_needed").notNull().default(false),
+    /** 'auto' | 'manual', or null while it still wants looking at. */
+    resolvedHow: text("resolved_how"),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    resolvedBy: text("resolved_by").references(() => users.id, { onDelete: "set null" }),
+    /** Somebody opened it again, so it is not closed by itself a second time. */
+    reopenedAt: timestamp("reopened_at", { withTimezone: true }),
+    /** When people were told the link was down. Null where a short one was kept quiet. */
+    downToldAt: timestamp("down_told_at", { withTimezone: true }),
     resolution: text("resolution"),
     remarks: text("remarks"),
     /** When people were reminded that it has no SR. */
@@ -2457,6 +2509,7 @@ export const ispOutages = pgTable(
   (t) => [
     index("isp_outages_link_idx").on(t.linkId, t.startedAt),
     index("isp_outages_company_idx").on(t.companyId, t.startedAt),
+    index("isp_outages_sr_idx").on(t.srId),
   ],
 );
 

@@ -2,7 +2,16 @@
 // What a monitoring tool may send, and what is made of it.
 import { describe, expect, it } from "vitest";
 
-import { parseSignal, updateOutageSchema } from "@/entities/isp.js";
+import { formatSeconds, parseSignal, updateOutageSchema } from "@/entities/isp.js";
+import {
+  ALL_REPORT_COLUMN_LABELS,
+  DEFAULT_REPORT_COLUMNS,
+  ISP_SR_COLUMNS,
+  REPORT_SOURCES,
+  chosenColumns,
+  columnsForSource,
+  reportColumnChoices,
+} from "@/entities/report-view.js";
 
 const kuma = (status: number, over: object = {}) => ({
   heartbeat: { status, time: "2026-12-24 05:00:00.250", msg: "timeout", monitorID: 10, ...over },
@@ -51,10 +60,33 @@ describe("parseSignal", () => {
   });
 });
 
-it("asks when an SR was raised", () => {
-  const base = { cause: null, srStatus: "raised" as const };
-  expect(updateOutageSchema.safeParse(base).error?.issues[0]?.path).toEqual(["srRaisedAt"]);
-  expect(
-    updateOutageSchema.safeParse({ ...base, srRaisedAt: "2026-12-24T05:00:00Z" }).success,
-  ).toBe(true);
+it("needs no SR, or has one, but not both", () => {
+  const base = { cause: null, srId: "99999999-9999-4999-8999-999999999999" };
+  expect(updateOutageSchema.safeParse({ ...base, srNotNeeded: false }).success).toBe(true);
+  expect(updateOutageSchema.safeParse({ ...base, srNotNeeded: true }).success).toBe(false);
+});
+
+it("reads a length down to the second while it is short", () => {
+  expect([0, 45, 60, 90, 600, 7260].map(formatSeconds)).toEqual([
+    "0s",
+    "45s",
+    "1m",
+    "1m 30s",
+    "10m",
+    "2h 1m",
+  ]);
+});
+
+it("shows a report's usual columns unless some of its own were asked for", () => {
+  // What every saved report carries by default is the journal's.
+  expect(chosenColumns("isp_sr", DEFAULT_REPORT_COLUMNS)).toEqual(ISP_SR_COLUMNS);
+  expect(chosenColumns("isp_sr", ["srHistory", "circuitId"])).toEqual(["circuitId", "srHistory"]);
+});
+
+it("has words for every column of every report", () => {
+  for (const source of REPORT_SOURCES) {
+    for (const column of reportColumnChoices(source) ?? columnsForSource(source)) {
+      expect(ALL_REPORT_COLUMN_LABELS[column], column).toBeTruthy();
+    }
+  }
 });

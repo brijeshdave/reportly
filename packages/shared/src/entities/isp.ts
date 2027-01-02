@@ -3,6 +3,7 @@
 import { z } from "zod";
 
 import { logDaySchema } from "@/entities/print-log.js";
+import { formatDurationMinutes } from "@/format/duration.js";
 
 export const ISP_LINK_STATUSES = ["active", "discontinued"] as const;
 export const ISP_PRIORITIES = ["primary", "backup"] as const;
@@ -257,23 +258,43 @@ export const ISP_CAUSE_LABELS: Record<IspCause, string> = {
   other: "Something else",
 };
 
-export const SR_STATUSES = ["raised", "not-needed"] as const;
+export const SR_STATUSES = ["open", "closed"] as const;
 export type SrStatus = (typeof SR_STATUSES)[number];
+
+/** Where an outage stands: still going, over and unanswered, or dealt with. */
+export const OUTAGE_STATES = ["down", "open", "auto", "manual"] as const;
+export type OutageState = (typeof OUTAGE_STATES)[number];
+export const OUTAGE_STATE_LABELS: Record<OutageState, string> = {
+  down: "Still down",
+  open: "Needs attention",
+  auto: "Auto",
+  manual: "Manual",
+};
+export const outageStateOf = (o: { endedAt: unknown; resolvedHow: string | null }): OutageState =>
+  o.endedAt === null ? "down" : o.resolvedHow === null ? "open" : (o.resolvedHow as OutageState);
+
+/** What can be said about an outage's request in one word, for filtering and reading. */
+export const OUTAGE_SR_STATES = ["none", "open", "closed", "not-needed"] as const;
+export type OutageSrState = (typeof OUTAGE_SR_STATES)[number];
+export const OUTAGE_SR_LABELS: Record<OutageSrState, string> = {
+  none: "No SR",
+  open: "SR open",
+  closed: "SR closed",
+  "not-needed": "SR not needed",
+};
 
 export const updateOutageSchema = z
   .object({
     cause: z.enum(ISP_CAUSES).nullable(),
-    srStatus: z.enum(SR_STATUSES).nullable(),
-    srNumber: words(120),
-    srRaisedAt: z.iso.datetime({ offset: true, message: "Pick a time." }).nullable().default(null),
-    providerContact: words(200),
-    providerResponse: words(2000),
+    /** A request already raised about the same link. */
+    srId: z.guid().nullable(),
+    srNotNeeded: z.boolean(),
     resolution: words(2000),
     remarks: words(2000),
   })
-  .refine((v) => v.srStatus !== "raised" || v.srRaisedAt !== null, {
-    message: "When was it raised?",
-    path: ["srRaisedAt"],
+  .refine((v) => !(v.srId && v.srNotNeeded), {
+    message: "It has an SR, so one was needed.",
+    path: ["srNotNeeded"],
   });
 export type UpdateOutage = z.input<typeof updateOutageSchema>;
 
@@ -282,22 +303,112 @@ export const ispOutageSchema = z.object({
   linkId: z.string(),
   linkName: z.string(),
   provider: z.string(),
+  circuitId: z.string().nullable(),
   locationName: z.string().nullable(),
   startedAt: z.string(),
   /** Null while it is still down. */
   endedAt: z.string().nullable(),
-  minutes: z.number().int(),
+  seconds: z.number().int(),
+  state: z.enum(OUTAGE_STATES),
+  resolvedAt: z.string().nullable(),
+  resolvedByName: z.string().nullable(),
   cause: z.enum(ISP_CAUSES).nullable(),
-  srStatus: z.enum(SR_STATUSES).nullable(),
+  srId: z.string().nullable(),
   srNumber: z.string().nullable(),
-  srRaisedAt: z.string().nullable(),
-  srRaisedByName: z.string().nullable(),
-  providerContact: z.string().nullable(),
-  providerResponse: z.string().nullable(),
+  srState: z.enum(OUTAGE_SR_STATES),
   resolution: z.string().nullable(),
   remarks: z.string().nullable(),
 });
 export type IspOutage = z.infer<typeof ispOutageSchema>;
+
+/** A length as people say it, down to the second where it is short. */
+export function formatSeconds(seconds: number): string {
+  const whole = Math.max(0, Math.round(seconds));
+  if (whole < 60) return `${whole}s`;
+  if (whole >= 600) return formatDurationMinutes(whole / 60);
+  return whole % 60 === 0 ? `${whole / 60}m` : `${Math.floor(whole / 60)}m ${whole % 60}s`;
+}
+
+/** "SR 100", but not "SR SR-100" where the provider's own number says it already. */
+export const srName = (number: string | null): string =>
+  number === null ? "SR with no number yet" : /^sr\b/i.test(number) ? number : `SR ${number}`;
+
+const srFields = {
+  number: words(120),
+  contact: words(200),
+  raisedAt: z.iso.datetime({ offset: true, message: "When was it raised?" }),
+};
+export const raiseSrSchema = z.object({
+  linkId: z.guid({ message: "Choose a link." }),
+  ...srFields,
+  note: words(4000),
+  /** The outages it is about, all of this link. */
+  outageIds: z.array(z.guid()).max(100).default([]),
+});
+export type RaiseSr = z.input<typeof raiseSrSchema>;
+export const editSrSchema = z.object(srFields);
+export type EditSr = z.input<typeof editSrSchema>;
+
+export const SR_ACTIONS = ["update", "close", "reopen"] as const;
+export type SrAction = (typeof SR_ACTIONS)[number];
+export const addSrUpdateSchema = z
+  .object({
+    action: z.enum(SR_ACTIONS),
+    body: words(4000),
+    contact: words(200),
+    /** When closing: also resolve its outages that are over. */
+    resolveOutages: z.boolean().default(false),
+  })
+  .refine((v) => v.action === "close" || v.body !== null, {
+    message: "Say what happened.",
+    path: ["body"],
+  });
+export type AddSrUpdate = z.input<typeof addSrUpdateSchema>;
+
+export const SR_UPDATE_KINDS = ["raised", "update", "changed", "closed", "reopened"] as const;
+export type SrUpdateKind = (typeof SR_UPDATE_KINDS)[number];
+export const SR_UPDATE_LABELS: Record<SrUpdateKind, string> = {
+  raised: "Raised",
+  update: "Update",
+  changed: "Details changed",
+  closed: "Closed",
+  reopened: "Reopened",
+};
+
+export const ispSrSchema = z.object({
+  id: z.string(),
+  linkId: z.string(),
+  linkName: z.string(),
+  provider: z.string(),
+  circuitId: z.string().nullable(),
+  locationName: z.string().nullable(),
+  number: z.string().nullable(),
+  status: z.enum(SR_STATUSES),
+  contact: z.string().nullable(),
+  raisedAt: z.string(),
+  raisedByName: z.string().nullable(),
+  closedAt: z.string().nullable(),
+  closedByName: z.string().nullable(),
+  updates: z.number().int(),
+  lastUpdateAt: z.string(),
+  outages: z.number().int(),
+});
+export type IspSr = z.infer<typeof ispSrSchema>;
+
+export const ispSrUpdateSchema = z.object({
+  id: z.string(),
+  kind: z.enum(SR_UPDATE_KINDS),
+  body: z.string().nullable(),
+  contact: z.string().nullable(),
+  at: z.string(),
+  byName: z.string().nullable(),
+});
+export type IspSrUpdate = z.infer<typeof ispSrUpdateSchema>;
+export const ispSrDetailSchema = ispSrSchema.extend({
+  history: z.array(ispSrUpdateSchema),
+  outageList: z.array(ispOutageSchema),
+});
+export type IspSrDetail = z.infer<typeof ispSrDetailSchema>;
 
 const pointSchema = z.object({ label: z.string(), value: z.number() });
 export const ispSummarySchema = z.object({
@@ -321,6 +432,17 @@ export const ispAlertsSchema = z.object({
   srAfterMinutes: z.number().int().min(5).max(1440).nullable().default(30),
   /** Days before a plan expires to say so. Null never does. */
   expiryNoticeDays: z.number().int().min(1).max(90).nullable().default(30),
+  /** An outage of this long or less is a short one. */
+  shortSeconds: z
+    .number({ message: "Type a number." })
+    .int("Whole numbers only.")
+    .min(5, "5 seconds or more.")
+    .max(86_400, "A day at most.")
+    .default(300),
+  /** Resolve a short one by itself once the link is back. */
+  autoResolve: z.boolean().default(false),
+  /** Say a link is down only once it has been down longer than a short one. */
+  holdAlerts: z.boolean().default(false),
 });
 export type IspAlerts = z.infer<typeof ispAlertsSchema>;
 

@@ -30,6 +30,15 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Shared webhooks for internet links.** One webhook serves many links, so Uptime Kuma needs a
   single notification. Each has a name, and a company can have one for each Uptime Kuma server.
   A monitor no link has is listed under Setup to be matched. Links' own webhooks keep working.
+- **Service requests of their own** for internet links: a number, updates from anybody, closing and
+  reopening, files, and one request for several outages. What was recorded before is carried over.
+- **Short internet outages** can resolve themselves, and alerts can wait until an outage is longer
+  than a limit in seconds or minutes. Outages show **Auto** or **Manual**, and who resolved them.
+- **Search and filters** on internet outages, service requests and links. Link, outage and request
+  reports let you choose columns, the circuit ID and support contacts included, and a new report
+  lists every update to a request.
+- **Reports** links on the Internet, Print log and Storage log pages open their own reports, not
+  whichever area was looked at last.
 - **Several webhooks for one internet link**, each named, with its own secret. Existing ones
   keep working. A tool that should call regularly and stops is reported once, without calling
   the link down, and an outage nobody recorded can be entered whole.

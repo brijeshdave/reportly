@@ -17,6 +17,7 @@ import { z } from "zod";
 import type { Permission } from "@/auth/permissions.js";
 
 import { nameSchema, timestampsSchema, uuidSchema } from "@/entities/common.js";
+import { ISP_DETAIL_FIELDS } from "@/entities/isp.js";
 import { reportKindSchema } from "@/entities/report.js";
 import type { FeatureId } from "@/settings/features.js";
 
@@ -229,6 +230,7 @@ export const REPORT_SOURCES = [
   "isp_daily",
   "isp_outages",
   "isp_sr",
+  "isp_sr_history",
   "isp_providers",
   "isp_sla",
   "isp_sites",
@@ -292,6 +294,7 @@ export const REPORT_VIEW_PERMISSION: Record<ReportSource, Permission> = {
   isp_daily: "reports:view:isp_daily",
   isp_outages: "reports:view:isp_outages",
   isp_sr: "reports:view:isp_sr",
+  isp_sr_history: "reports:view:isp_sr_history",
   isp_providers: "reports:view:isp_providers",
   isp_sla: "reports:view:isp_sla",
   isp_sites: "reports:view:isp_sites",
@@ -378,6 +381,7 @@ export const REPORT_SCOPE: Record<ReportSource, ReportScopeShape> = {
   isp_daily: "place",
   isp_outages: "place",
   isp_sr: "place",
+  isp_sr_history: "place",
   isp_providers: "place",
   isp_sla: "place",
   isp_sites: "place",
@@ -438,6 +442,7 @@ export const REPORT_SOURCE_LABELS: Record<ReportSource, string> = {
   isp_daily: "Internet links — day by day",
   isp_outages: "Internet links — outage log",
   isp_sr: "Internet links — service requests",
+  isp_sr_history: "Internet links — service request history",
   isp_providers: "Internet links — provider comparison",
   isp_sla: "Internet links — SLA by month",
   isp_sites: "Internet links — site availability",
@@ -983,6 +988,23 @@ export const ALL_REPORT_COLUMN_LABELS: Record<string, string> = {
   daysLeft: "Days until full",
   fullOn: "Full on",
   // Internet links.
+  site: "Site",
+  // Headings these reports went without.
+  lastRead: "Last read",
+  readAt: "Read at",
+  perCartridge: "Pages per cartridge",
+  resets: "Counter resets",
+  lifetimePages: "Pages in its life",
+  perTour: "Pages per fill",
+  rated: "Rated",
+  ofRated: "Of rated",
+  enteredAt: "Typed at",
+  correctedBy: "Corrected by",
+  correctedAt: "Corrected at",
+  average: "Average",
+  week: "Week",
+  late: "Late",
+  corrected: "Corrected",
   ispLink: "Link",
   provider: "Provider",
   uptime: "Uptime",
@@ -994,14 +1016,40 @@ export const ALL_REPORT_COLUMN_LABELS: Record<string, string> = {
   restoredAt: "Came back",
   lasted: "Lasted",
   cause: "Cause",
-  srStatus: "SR",
+  srStatus: "SR status",
   srNumber: "SR number",
   remarks: "Remarks",
   srRaisedAt: "SR raised",
+  srRaisedBy: "Raised by",
+  srClosedAt: "SR closed",
+  srClosedBy: "Closed by",
+  srOpenFor: "Open for",
+  srOutages: "Outages covered",
+  srUpdates: "Updates",
+  srLastUpdate: "Latest update",
+  srHistory: "All updates",
+  srUpdateAt: "When",
+  srUpdateBy: "Who",
+  srUpdateKind: "What",
+  srUpdateText: "Update",
+  resolved: "Resolved",
+  resolvedAt: "Resolved at",
+  resolvedBy: "Resolved by",
+  circuitId: "Circuit ID",
+  serviceId: "Service ID",
+  accountId: "Account ID",
+  connectionCode: "Connection code",
+  linkType: "Type of link",
+  linkPriority: "Main or backup",
+  bandwidth: "Speed",
+  planExpiry: "Plan until",
+  monthlyCost: "Monthly cost",
+  monitorId: "Monitor ID",
+  linkStatus: "In use",
+  ...Object.fromEntries(ISP_DETAIL_FIELDS.map((f) => [`link:${f.key}`, f.label])),
   srDelay: "Time to raise",
   srToFix: "From SR to fixed",
   providerContact: "Spoke to",
-  providerResponse: "Provider said",
   resolution: "What fixed it",
   links: "Links",
   averageOutage: "Average outage",
@@ -1081,6 +1129,7 @@ export const MAX_CUSTOM_RANGE_DAYS: Record<ReportSource, number> = {
   isp_daily: 366,
   isp_outages: 366,
   isp_sr: 366,
+  isp_sr_history: 366,
   isp_providers: 366,
   isp_sla: 366,
   isp_sites: 366,
@@ -1429,26 +1478,102 @@ export const ISP_OUTAGES_COLUMNS = [
   "ispLink",
   "provider",
   "site",
+  "circuitId",
   "wentDown",
   "restoredAt",
   "lasted",
   "cause",
-  "srStatus",
+  "resolved",
   "srNumber",
+  "srStatus",
   "remarks",
 ] as const;
 export const ISP_SR_COLUMNS = [
   "ispLink",
   "provider",
-  "wentDown",
+  "circuitId",
   "srNumber",
+  "srStatus",
   "srRaisedAt",
+  "srRaisedBy",
   "srDelay",
   "srToFix",
   "providerContact",
-  "providerResponse",
-  "resolution",
+  "srLastUpdate",
+  "srClosedAt",
+  "srClosedBy",
 ] as const;
+export const ISP_SR_HISTORY_COLUMNS = [
+  "ispLink",
+  "provider",
+  "circuitId",
+  "srNumber",
+  "srUpdateAt",
+  "srUpdateBy",
+  "srUpdateKind",
+  "srUpdateText",
+  "providerContact",
+] as const;
+
+/** What else is known about a link, for the reports that have a row for one. */
+const ISP_LINK_EXTRA = [
+  "site",
+  "circuitId",
+  "serviceId",
+  "accountId",
+  "connectionCode",
+  "linkType",
+  "linkPriority",
+  "bandwidth",
+  "planExpiry",
+  "monthlyCost",
+  "slaTarget",
+  "monitorId",
+  "linkStatus",
+  ...ISP_DETAIL_FIELDS.map((f) => `link:${f.key}`),
+];
+const withLink = (columns: readonly string[], ...more: string[]): string[] => [
+  ...new Set([...columns, ...more, ...ISP_LINK_EXTRA]),
+];
+const SR_MORE = ["srNumber", "srStatus", "srRaisedAt", "srRaisedBy", "srClosedAt", "srClosedBy"];
+
+/** Reports whose columns are chosen, with all there are. Others but the journal's are fixed. */
+function choicesFor(source: ReportSource): readonly string[] | null {
+  switch (source) {
+    case "isp_uptime":
+      return withLink(ISP_UPTIME_COLUMNS);
+    case "isp_daily":
+      return withLink(ISP_DAILY_COLUMNS);
+    case "isp_sla":
+      return withLink(ISP_SLA_COLUMNS);
+    case "isp_outages":
+      return withLink(ISP_OUTAGES_COLUMNS, "resolvedAt", "resolvedBy", "resolution", "srRaisedAt");
+    case "isp_sr":
+      return withLink(
+        ISP_SR_COLUMNS,
+        "srOpenFor",
+        "srOutages",
+        "wentDown",
+        "restoredAt",
+        "cause",
+        "resolution",
+        "srUpdates",
+        "srHistory",
+      );
+    case "isp_sr_history":
+      return withLink(ISP_SR_HISTORY_COLUMNS, ...SR_MORE);
+    default:
+      return null;
+  }
+}
+export const reportColumnChoices = choicesFor;
+
+/** What a report shows: the columns asked for, or its usual ones if none of those are its own. */
+export function chosenColumns(source: ReportSource, wanted: readonly string[]): readonly string[] {
+  const picked = choicesFor(source)?.filter((c) => wanted.includes(c)) ?? [];
+  return picked.length > 0 ? picked : columnsForSource(source);
+}
+
 export const ISP_PROVIDERS_COLUMNS = [
   "provider",
   "links",
@@ -1539,6 +1664,7 @@ export function columnsForSource(source: ReportSource): readonly string[] {
   if (source === "isp_daily") return ISP_DAILY_COLUMNS;
   if (source === "isp_outages") return ISP_OUTAGES_COLUMNS;
   if (source === "isp_sr") return ISP_SR_COLUMNS;
+  if (source === "isp_sr_history") return ISP_SR_HISTORY_COLUMNS;
   if (source === "isp_providers") return ISP_PROVIDERS_COLUMNS;
   if (source === "isp_sla") return ISP_SLA_COLUMNS;
   if (source === "isp_sites") return ISP_SITES_COLUMNS;
@@ -1582,6 +1708,8 @@ export const reportFiltersSchema = z.object({
    * relationships, and one name for both is how a filter starts meaning two things.
    */
   endUserId: z.array(uuidSchema).optional(),
+  /** The internet links a report about them is narrowed to. */
+  ispLinkId: z.array(uuidSchema).optional(),
   kind: reportKindSchema.optional(),
   /** Only entries that are a recurrence of an earlier one — the "keeps happening" set. */
   recurring: z.boolean().optional(),
@@ -1794,22 +1922,3 @@ export const reportResultSchema = z.object({
 export type ReportResult = z.infer<typeof reportResultSchema>;
 
 // --- shared formatting, used by the web table and the server's Excel/HTML export ---
-
-/**
- * A duration in minutes as "2h 15m" / "45m" / "3d 4h". Kept here, not in the web
- * app, because the xlsx and html exports the API generates must read identically to
- * the on-screen table — one formatter, one truth.
- */
-export function formatDurationMinutes(minutes: number | null): string {
-  if (minutes === null || !Number.isFinite(minutes) || minutes <= 0) return "—";
-  const total = Math.round(minutes);
-  const days = Math.floor(total / (60 * 24));
-  const hours = Math.floor((total % (60 * 24)) / 60);
-  const mins = total % 60;
-  const parts: string[] = [];
-  if (days > 0) parts.push(`${days}d`);
-  if (hours > 0) parts.push(`${hours}h`);
-  // Show minutes only when they are the finest unit present, or nothing else is.
-  if (mins > 0 && days === 0) parts.push(`${mins}m`);
-  return parts.length > 0 ? parts.join(" ") : `${total}m`;
-}

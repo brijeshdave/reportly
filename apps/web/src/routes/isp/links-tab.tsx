@@ -8,7 +8,6 @@ import {
   formatDateTime,
   recordSignalSchema,
 } from "@reportly/shared";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { FileUp, Globe, Plus } from "lucide-react";
 import { useState } from "react";
@@ -21,28 +20,23 @@ import { Button, Card, EmptyState } from "@/components/ui/primitives.js";
 import { useForm } from "@/hooks/use-form.js";
 import { fromLocalInput, toLocalInput } from "@/lib/local-input.js";
 import { StateBadge } from "@/routes/isp/state-badge.js";
-import { downloadLinkTemplate, fetchLinks, importLinks, recordSignal } from "@/services/isp.js";
+import { providersOf, sitesOf, useIspRefresh, useLinks } from "@/routes/isp/use-isp.js";
+import { downloadLinkTemplate, importLinks, recordSignal } from "@/services/isp.js";
 
 const ORDER = { down: 0, unknown: 1, up: 2 };
 
 export function LinksTab() {
-  const queryClient = useQueryClient();
   const canManage = usePermission(PERMISSIONS.ISP_MANAGE);
   const canLog = usePermission(PERMISSIONS.ISP_LOG);
   const [importing, setImporting] = useState(false);
   const [recording, setRecording] = useState<string | null>(null);
-  const [showEnded, setShowEnded] = useState(false);
-  const links = useQuery({
-    queryKey: ["isp", "links"],
-    queryFn: fetchLinks,
-    // Somebody leaves this open to watch it.
-    refetchInterval: 60_000,
-  });
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ["isp"] });
+  const [filter, setFilter] = useState(ALL);
+  // Somebody leaves this open to watch it.
+  const links = useLinks(60_000);
+  const refresh = useIspRefresh();
   const all = links.data ?? [];
-  const ended = all.filter((l) => l.status === "discontinued").length;
   const shown = all
-    .filter((l) => showEnded || l.status === "active")
+    .filter((l) => matches(l, filter))
     .sort((a, b) => ORDER[a.state] - ORDER[b.state] || a.name.localeCompare(b.name));
 
   return (
@@ -64,17 +58,8 @@ export function LinksTab() {
             </Button>
           </>
         ) : null}
-        {ended > 0 ? (
-          <label className="flex items-center gap-1.5 text-sm">
-            <input
-              type="checkbox"
-              checked={showEnded}
-              onChange={(e) => setShowEnded(e.target.checked)}
-            />
-            Show {ended} discontinued
-          </label>
-        ) : null}
       </div>
+      {all.length > 0 ? <LinkFilters links={all} value={filter} onChange={setFilter} /> : null}
       {links.error ? <ErrorAlert error={links.error} /> : null}
       {links.isLoading ? <Spinner /> : null}
       {links.data?.length === 0 ? (
@@ -82,6 +67,18 @@ export function LinksTab() {
           icon={Globe}
           title="No links yet"
           description="Add each connection, or import the sheet you keep them in."
+        />
+      ) : null}
+      {all.length > 0 && shown.length === 0 ? (
+        <EmptyState
+          icon={Globe}
+          title="No link matches"
+          description="Change the search or the filters."
+          action={
+            <Button size="sm" variant="secondary" onClick={() => setFilter(ALL)}>
+              Clear filters
+            </Button>
+          }
         />
       ) : null}
       <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -167,6 +164,101 @@ export function LinksTab() {
           onImported={refresh}
         />
       ) : null}
+    </div>
+  );
+}
+
+const ALL = { search: "", site: "", provider: "", state: "", priority: "", status: "active" };
+type LinkFilter = typeof ALL;
+
+/** Every word typed is somewhere in what the link is known by, in any order. */
+function matches(link: IspLink, f: LinkFilter): boolean {
+  const text = [
+    link.name,
+    link.provider,
+    link.locationName,
+    link.linkType,
+    link.connectionCode,
+    link.circuitId,
+    link.serviceId,
+    link.accountId,
+    link.monitorId,
+    ...Object.values(link.details),
+  ]
+    .join(" ")
+    .toLowerCase();
+  return (
+    (f.status === "" || link.status === f.status) &&
+    (f.site === "" || link.locationId === f.site) &&
+    (f.provider === "" || link.provider === f.provider) &&
+    (f.state === "" || link.state === f.state) &&
+    (f.priority === "" || link.priority === f.priority) &&
+    f.search
+      .toLowerCase()
+      .split(/\s+/)
+      .every((word) => text.includes(word))
+  );
+}
+
+function LinkFilters({
+  links,
+  value,
+  onChange,
+}: {
+  links: IspLink[];
+  value: LinkFilter;
+  onChange: (next: LinkFilter) => void;
+}) {
+  const choice = (
+    key: keyof LinkFilter,
+    label: string,
+    any: string,
+    options: { value: string; label: string }[],
+  ) => (
+    <Select
+      aria-label={label}
+      className="w-auto"
+      value={value[key]}
+      onChange={(e) => onChange({ ...value, [key]: e.target.value })}
+    >
+      <option value="">{any}</option>
+      {options.map((o) => (
+        <option key={o.value} value={o.value}>
+          {o.label}
+        </option>
+      ))}
+    </Select>
+  );
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Input
+        type="search"
+        aria-label="Search links"
+        placeholder="Name, circuit ID, IP address…"
+        className="w-full sm:w-72"
+        value={value.search}
+        onChange={(e) => onChange({ ...value, search: e.target.value })}
+      />
+      {choice("site", "Site", "Any site", sitesOf(links))}
+      {choice(
+        "provider",
+        "Provider",
+        "Any provider",
+        providersOf(links).map((p) => ({ value: p, label: p })),
+      )}
+      {choice("state", "Up or down", "Up or down", [
+        { value: "up", label: "Up" },
+        { value: "down", label: "Down" },
+        { value: "unknown", label: "No signal yet" },
+      ])}
+      {choice("priority", "Main or backup", "Main or backup", [
+        { value: "primary", label: "Main" },
+        { value: "backup", label: "Backup" },
+      ])}
+      {choice("status", "In use", "In use or not", [
+        { value: "active", label: "In use" },
+        { value: "discontinued", label: "Discontinued" },
+      ])}
     </div>
   );
 }

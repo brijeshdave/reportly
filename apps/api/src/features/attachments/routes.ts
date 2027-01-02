@@ -157,6 +157,7 @@ export async function attachmentsRoutes(fastify: FastifyInstance): Promise<void>
   registerOwner("task", "tasks", "task");
   registerOwner("routine-completion", "routine-completions", "routine completion");
   registerOwner("isp-outage", "isp/outages", "outage");
+  registerOwner("isp-sr", "isp/requests", "service request");
 
   app.get(
     "/attachments/:id",

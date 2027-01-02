@@ -5,6 +5,10 @@
 // A4-print layout, and offers Print / Excel / HTML. In new/edit mode it also carries
 // the view's name, description and who it is shared with, and saves.
 import {
+  ALL_REPORT_COLUMN_LABELS,
+  chosenColumns,
+  columnsForSource,
+  reportColumnChoices,
   DEFAULT_REPORT_COLUMNS,
   MAX_CUSTOM_RANGE_DAYS,
   PERMISSIONS,
@@ -25,7 +29,6 @@ import {
   REPORT_VIEW_ACCESS,
   createReportViewSchema,
   REPORT_VIEW_ACCESS_LABELS,
-  type ReportColumn,
   type ReportDefinition,
   type ReportGrouping,
   type ReportRange,
@@ -58,6 +61,7 @@ import { fetchAssets } from "@/services/assets.js";
 import { fetchCategories, fetchSeverities, fetchStatuses } from "@/services/journal-config.js";
 import { fetchDepartments, fetchOrgPeople } from "@/services/departments.js";
 import { fetchPickableEndUsers } from "@/services/end-users.js";
+import { fetchLinks } from "@/services/isp.js";
 import { fetchLocations } from "@/services/locations.js";
 import {
   createReportView,
@@ -379,6 +383,14 @@ function ControlsPanel({
   // decide whether an area exists.
   const { modules } = useSuspenseQuery(sessionQuery).data;
 
+  const columnChoices = reportColumnChoices(definition.source);
+  const shownColumns = chosenColumns(definition.source, definition.columns);
+  const ispLinks = useQuery({
+    queryKey: ["isp", "links"],
+    queryFn: fetchLinks,
+    enabled: isIspSource(definition.source),
+  });
+
   const isJournal = definition.source === "journal";
   // The two end-user reports read the journal, so every journal filter means
   // something to them — they simply have their own fixed columns and no grouping.
@@ -421,6 +433,13 @@ function ControlsPanel({
             patch({
               source,
               grouping: "none",
+              // Chosen columns belong to the report they were chosen for.
+              ...(reportColumnChoices(source) || reportColumnChoices(definition.source)
+                ? {
+                    columns:
+                      source === "journal" ? DEFAULT_REPORT_COLUMNS : [...columnsForSource(source)],
+                  }
+                : {}),
               ...cappedRange(definition.from, definition.to, MAX_CUSTOM_RANGE_DAYS[source]),
             });
           }}
@@ -642,7 +661,14 @@ function ControlsPanel({
                     type="checkbox"
                     checked={definition.columns.includes(col)}
                     onChange={(e) =>
-                      patch({ columns: toggleColumn(definition.columns, col, e.target.checked) })
+                      patch({
+                        columns: toggleColumn(
+                          REPORT_COLUMNS,
+                          definition.columns,
+                          col,
+                          e.target.checked,
+                        ),
+                      })
                     }
                   />
                   {REPORT_COLUMN_LABELS[col]}
@@ -697,6 +723,34 @@ function ControlsPanel({
               placeholder="Any location"
             />
           </FilterField>
+          <FilterField label="Link">
+            <MultiSelect
+              values={filterValues("ispLinkId")}
+              onChange={(v) => setFilter("ispLinkId", v)}
+              options={idOpts(ispLinks.data)}
+              placeholder="Any link"
+            />
+          </FilterField>
+          {columnChoices ? (
+            <Labeled label="Columns">
+              <div className="flex max-h-80 flex-col gap-1 overflow-y-auto">
+                {columnChoices.map((col) => (
+                  <label key={col} className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={shownColumns.includes(col)}
+                      onChange={(e) =>
+                        patch({
+                          columns: toggleColumn(columnChoices, shownColumns, col, e.target.checked),
+                        })
+                      }
+                    />
+                    {ALL_REPORT_COLUMN_LABELS[col] ?? col}
+                  </label>
+                ))}
+              </div>
+            </Labeled>
+          ) : null}
         </div>
       ) : null}
 
@@ -1069,7 +1123,10 @@ function GroupBlock({
       {rows.map((row) => (
         <tr key={row.id} className="border-b border-border/60 align-top">
           {cols.map((c) => (
-            <td key={c} className="break-words px-2 py-1.5 [overflow-wrap:anywhere]">
+            <td
+              key={c}
+              className="whitespace-pre-line break-words px-2 py-1.5 [overflow-wrap:anywhere]"
+            >
               {row.cells[c] ?? ""}
             </td>
           ))}
@@ -1085,6 +1142,11 @@ function GroupBlock({
 // get the room they need and the short ones (date, points) stay narrow — the report
 // then fits the page width and wraps instead of scrolling off the side.
 const COLUMN_WEIGHT: Record<string, number> = {
+  srHistory: 4,
+  srUpdateText: 3.2,
+  srLastUpdate: 2.4,
+  resolution: 2.4,
+  remarks: 2.4,
   date: 1.1,
   kind: 0.9,
   title: 2.4,
@@ -1127,10 +1189,15 @@ function columnWidthPct(col: string, cols: string[]): number {
   return Math.round(((COLUMN_WEIGHT[col] ?? 1) / total) * 1000) / 10;
 }
 
-function toggleColumn(columns: string[], col: ReportColumn, on: boolean): string[] {
+function toggleColumn(
+  all: readonly string[],
+  columns: readonly string[],
+  col: string,
+  on: boolean,
+): string[] {
   const next = on ? [...columns, col] : columns.filter((c) => c !== col);
   // Keep the canonical column order regardless of click order, and never empty.
-  const ordered: string[] = REPORT_COLUMNS.filter((c) => next.includes(c));
+  const ordered = all.filter((c) => next.includes(c));
   return ordered.length > 0 ? ordered : [col];
 }
 

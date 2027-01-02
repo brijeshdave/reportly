@@ -259,6 +259,7 @@ export const PERMISSIONS = {
   REPORTS_VIEW_ISP_DAILY: "reports:view:isp_daily",
   REPORTS_VIEW_ISP_OUTAGES: "reports:view:isp_outages",
   REPORTS_VIEW_ISP_SR: "reports:view:isp_sr",
+  REPORTS_VIEW_ISP_SR_HISTORY: "reports:view:isp_sr_history",
   REPORTS_VIEW_ISP_PROVIDERS: "reports:view:isp_providers",
   REPORTS_VIEW_ISP_SLA: "reports:view:isp_sla",
   REPORTS_VIEW_ISP_SITES: "reports:view:isp_sites",

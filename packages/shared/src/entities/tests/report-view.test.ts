@@ -4,7 +4,8 @@
 // report definition schema fills its defaults, since a stored view may omit them.
 import { describe, expect, it } from "vitest";
 
-import { formatDurationMinutes, reportDefinitionSchema } from "@/entities/report-view.js";
+import { reportDefinitionSchema } from "@/entities/report-view.js";
+import { formatDurationMinutes } from "@/format/duration.js";
 
 describe("formatDurationMinutes", () => {
   it("renders a dash for nothing measurable", () => {

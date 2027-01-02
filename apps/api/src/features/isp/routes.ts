@@ -11,8 +11,10 @@ import {
   ispSharedWebhookSchema,
   ispSummarySchema,
   ispWebhookSchema,
+  listQuerySchema,
   logDaySchema,
   matchMonitorSchema,
+  paginatedResult,
   recordSignalSchema,
   saveIspLinkSchema,
   saveIspWebhookSchema,
@@ -31,6 +33,7 @@ import { importLinks } from "@/features/isp/import.js";
 import * as isp from "@/features/isp/service.js";
 import { assertNotRestoring } from "@/core/maintenance-mode.js";
 import { consumeRateLimit } from "@/lib/rate-limit.js";
+import { resolveListQuery } from "@/lib/resolve-list-query.js";
 
 const tags = ["ISP monitoring"];
 const idParams = z.object({ id: z.guid() });
@@ -532,18 +535,81 @@ export async function ispRoutes(fastify: FastifyInstance): Promise<void> {
       preHandler: guard(PERMISSIONS.ISP_VIEW),
       schema: {
         tags,
-        summary: "Outages that began in a span, newest first",
-        querystring: spanQuery.extend({ linkId: z.guid().optional() }),
-        response: { 200: z.array(ispOutageSchema) },
+        summary: "Outages, filtered and sorted",
+        querystring: listQuerySchema,
+        response: { 200: paginatedResult(ispOutageSchema) },
+      },
+    },
+    async (request) =>
+      isp.listOutages(
+        request.ctx!,
+        await isp.requireIsp(request.ctx!),
+        await resolveListQuery(request.query, request.authUserId),
+      ),
+  );
+
+  app.get(
+    "/isp/outages/short",
+    {
+      preHandler: guard(PERMISSIONS.ISP_MANAGE),
+      schema: {
+        tags,
+        summary: "How many past outages are short enough to be resolved by themselves",
+        response: { 200: z.object({ count: z.number().int() }) },
+      },
+    },
+    async (request) => ({
+      count: await isp.countShort(request.ctx!, await isp.requireIsp(request.ctx!)),
+    }),
+  );
+
+  app.post(
+    "/isp/outages/short",
+    {
+      preHandler: guard(PERMISSIONS.ISP_MANAGE),
+      schema: {
+        tags,
+        summary: "Resolve the past outages that are short",
+        description: "Leaves any with an SR, a cause, notes or files, and any reopened.",
+        response: { 200: z.object({ count: z.number().int() }) },
       },
     },
     async (request) => {
-      const companyId = await isp.requireIsp(request.ctx!);
-      const { from, to, linkId, locationId } = request.query;
-      return isp.outages(request.ctx!, companyId, from, to, {
-        linkId,
-        locationId: locationId ? [locationId] : undefined,
+      const resolved = await isp.resolveShort(request.ctx!, await isp.requireIsp(request.ctx!));
+      await recordAudit(request, request.ctx!, {
+        action: "isp.outage.resolve-short",
+        details: { count: resolved },
       });
+      return { count: resolved };
+    },
+  );
+
+  app.put(
+    "/isp/outages/:id/resolved",
+    {
+      preHandler: guard(PERMISSIONS.ISP_LOG),
+      schema: {
+        tags,
+        summary: "Resolve an outage that is over, or reopen it",
+        params: idParams,
+        body: z.object({ resolved: z.boolean() }),
+        response: { 200: ispOutageSchema },
+      },
+    },
+    async (request) => {
+      const { id } = request.params;
+      const { resolved } = request.body;
+      const saved = await isp.setResolved(
+        request.ctx!,
+        await isp.requireIsp(request.ctx!),
+        id,
+        resolved,
+      );
+      await recordAudit(request, request.ctx!, {
+        action: resolved ? "isp.outage.resolve" : "isp.outage.reopen",
+        details: { id },
+      });
+      return saved;
     },
   );
 
@@ -613,7 +679,7 @@ export async function ispRoutes(fastify: FastifyInstance): Promise<void> {
       preHandler: guard(PERMISSIONS.ISP_VIEW),
       schema: {
         tags,
-        summary: "When to chase a missing SR and an expiring plan",
+        summary: "Reminders, and what happens to short outages",
         response: { 200: ispAlertsSchema },
       },
     },

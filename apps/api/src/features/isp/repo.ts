@@ -1,6 +1,6 @@
 // Author: Brijesh Dave <https://github.com/brijeshdave>
 // ISP monitoring data access: links, signals, outages and the finished days.
-import type { AuthContext, IspDetailKey, IspState } from "@reportly/shared";
+import type { AuthContext, IspDetailKey, IspState, ResolvedListQuery } from "@reportly/shared";
 import {
   and,
   asc,
@@ -17,6 +17,7 @@ import {
   or,
   sql,
 } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
 import { db } from "@/core/db/index.js";
 import {
@@ -26,12 +27,14 @@ import {
   ispLinks,
   ispOutages,
   ispSharedWebhooks,
+  ispSrs,
   ispWaitingMonitors,
   ispWebhooks,
   locations,
   users,
 } from "@/core/db/schema.js";
 import { withLocationsNullable } from "@/core/db/scoped.js";
+import { type ListConfig, buildListParts } from "@/lib/list-query.js";
 import { type StatePoint, outageSpans } from "@/features/isp/timeline.js";
 
 const linkColumns = {
@@ -63,12 +66,14 @@ const linkColumns = {
 
 export interface IspFilter {
   locationId?: string[];
+  linkId?: string[];
 }
 
-const atSites = (ctx: AuthContext, filter: IspFilter = {}) =>
+export const atSites = (ctx: AuthContext, filter: IspFilter = {}) =>
   and(
     withLocationsNullable(ctx, ispLinks.locationId),
     filter.locationId?.length ? inArray(ispLinks.locationId, filter.locationId) : undefined,
+    filter.linkId?.length ? inArray(ispLinks.id, filter.linkId) : undefined,
   );
 
 /** The links at the sites the caller may see. */
@@ -389,6 +394,8 @@ export async function recordSignal(
   companyId: string,
   linkId: string,
   signal: Signal,
+  /** Resolve an outage by itself if it was no longer than this. */
+  shortSeconds: number | null = null,
 ): Promise<Recorded> {
   return db.transaction(async (tx) => {
     await tx
@@ -466,6 +473,7 @@ export async function recordSignal(
     // Matched by overlap, so what was written about an outage stays with it when its
     // start or end turns out to be different.
     const free = [...known];
+    const touched: string[] = [];
     for (const span of outageSpans(points as StatePoint[])) {
       const match = free.findIndex(
         (o) =>
@@ -473,15 +481,25 @@ export async function recordSignal(
           (o.endedAt === null || o.endedAt >= span.startedAt),
       );
       if (match === -1) {
-        await tx.insert(ispOutages).values({ ...span, companyId, linkId });
+        const [made] = await tx
+          .insert(ispOutages)
+          .values({ ...span, companyId, linkId })
+          .returning({ id: ispOutages.id });
+        touched.push(made!.id);
       } else {
         const [outage] = free.splice(match, 1);
+        const same = (a: Date | null, b: Date | null) => a?.getTime() === b?.getTime();
+        if (same(outage!.startedAt, span.startedAt) && same(outage!.endedAt, span.endedAt)) {
+          continue;
+        }
+        touched.push(outage!.id);
         await tx
           .update(ispOutages)
           .set({ ...span, updatedAt: new Date() })
           .where(eq(ispOutages.id, outage!.id));
       }
     }
+    await settle(tx, touched, shortSeconds);
     return {
       changed: true,
       latest,
@@ -535,24 +553,129 @@ export async function recentEvents(linkId: string, limit: number) {
     .limit(limit);
 }
 
+/** How long it has lasted, in seconds. */
+export const outageSeconds = sql<number>`extract(epoch FROM
+  coalesce(${ispOutages.endedAt}, now()) - ${ispOutages.startedAt})::int`;
+
+/** Nobody has written, attached or decided anything about it. */
+const untouched = and(
+  isNull(ispOutages.srId),
+  eq(ispOutages.srNotNeeded, false),
+  isNull(ispOutages.cause),
+  isNull(ispOutages.resolution),
+  isNull(ispOutages.remarks),
+  isNull(ispOutages.reopenedAt),
+  sql`NOT EXISTS (SELECT 1 FROM attachments a
+    WHERE a.owner_type = 'isp-outage' AND a.owner_id = ${ispOutages.id})`,
+);
+const shortOne = (seconds: number) =>
+  and(
+    isNotNull(ispOutages.endedAt),
+    isNull(ispOutages.resolvedHow),
+    sql`${ispOutages.endedAt} - ${ispOutages.startedAt} <= make_interval(secs => ${seconds})`,
+    untouched,
+  );
+const AS_AUTO = { resolvedHow: "auto", resolvedAt: sql`${ispOutages.endedAt}`, resolvedBy: null };
+
+/**
+ * Resolve the short ones by themselves, and take that back where a later signal shows an
+ * outage was longer, or is not over.
+ */
+async function settle(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  ids: string[],
+  shortSeconds: number | null,
+): Promise<void> {
+  if (ids.length === 0) return;
+  const these = inArray(ispOutages.id, ids);
+  await tx
+    .update(ispOutages)
+    .set({ resolvedHow: null, resolvedAt: null, resolvedBy: null })
+    .where(
+      and(
+        these,
+        isNotNull(ispOutages.resolvedHow),
+        or(
+          isNull(ispOutages.endedAt),
+          shortSeconds === null
+            ? undefined
+            : and(
+                eq(ispOutages.resolvedHow, "auto"),
+                sql`${ispOutages.endedAt} - ${ispOutages.startedAt} > make_interval(secs => ${shortSeconds})`,
+              ),
+        ),
+      ),
+    );
+  if (shortSeconds !== null) {
+    await tx
+      .update(ispOutages)
+      .set(AS_AUTO)
+      .where(and(these, shortOne(shortSeconds)));
+  }
+}
+
+const shortOnes = (ctx: AuthContext, companyId: string, seconds: number) =>
+  and(
+    eq(ispOutages.companyId, companyId),
+    inArray(
+      ispOutages.linkId,
+      db
+        .select({ id: ispLinks.id })
+        .from(ispLinks)
+        .where(and(eq(ispLinks.companyId, companyId), atSites(ctx))),
+    ),
+    shortOne(seconds),
+  );
+
+/** Past outages the limit would resolve, at the sites the caller may see. */
+export const countShort = (ctx: AuthContext, companyId: string, seconds: number) =>
+  db.$count(ispOutages, shortOnes(ctx, companyId, seconds));
+
+export async function resolveShort(
+  ctx: AuthContext,
+  companyId: string,
+  seconds: number,
+): Promise<number> {
+  const rows = await db
+    .update(ispOutages)
+    .set(AS_AUTO)
+    .where(shortOnes(ctx, companyId, seconds))
+    .returning({ id: ispOutages.id });
+  return rows.length;
+}
+
+const resolver = alias(users, "isp_outage_resolver");
+
 const outageColumns = {
   id: ispOutages.id,
   linkId: ispOutages.linkId,
   linkName: ispLinks.name,
   provider: ispLinks.provider,
+  circuitId: ispLinks.circuitId,
   locationName: locations.name,
   startedAt: ispOutages.startedAt,
   endedAt: ispOutages.endedAt,
+  resolvedHow: ispOutages.resolvedHow,
+  resolvedAt: ispOutages.resolvedAt,
+  resolvedByName: resolver.name,
   cause: ispOutages.cause,
-  srStatus: ispOutages.srStatus,
-  srNumber: ispOutages.srNumber,
-  srRaisedAt: ispOutages.srRaisedAt,
-  srRaisedByName: users.name,
-  providerContact: ispOutages.providerContact,
-  providerResponse: ispOutages.providerResponse,
+  srId: ispOutages.srId,
+  srNotNeeded: ispOutages.srNotNeeded,
+  srNumber: ispSrs.number,
+  srStatus: ispSrs.status,
+  srRaisedAt: ispSrs.raisedAt,
   resolution: ispOutages.resolution,
   remarks: ispOutages.remarks,
 };
+
+const selectOutages = () =>
+  db
+    .select(outageColumns)
+    .from(ispOutages)
+    .innerJoin(ispLinks, eq(ispLinks.id, ispOutages.linkId))
+    .leftJoin(locations, eq(locations.id, ispLinks.locationId))
+    .leftJoin(ispSrs, eq(ispSrs.id, ispOutages.srId))
+    .leftJoin(resolver, eq(resolver.id, ispOutages.resolvedBy));
 
 /** Outages that began in a window, newest first. */
 export async function outagesBetween(
@@ -560,19 +683,13 @@ export async function outagesBetween(
   companyId: string,
   from: Date,
   to: Date,
-  filter: IspFilter & { linkId?: string } = {},
+  filter: IspFilter = {},
 ) {
-  return db
-    .select(outageColumns)
-    .from(ispOutages)
-    .innerJoin(ispLinks, eq(ispLinks.id, ispOutages.linkId))
-    .leftJoin(locations, eq(locations.id, ispLinks.locationId))
-    .leftJoin(users, eq(users.id, ispOutages.srRaisedBy))
+  return selectOutages()
     .where(
       and(
         eq(ispOutages.companyId, companyId),
         atSites(ctx, filter),
-        filter.linkId ? eq(ispOutages.linkId, filter.linkId) : undefined,
         gte(ispOutages.startedAt, from),
         lt(ispOutages.startedAt, to),
       ),
@@ -581,19 +698,68 @@ export async function outagesBetween(
 }
 export type OutageRow = Awaited<ReturnType<typeof outagesBetween>>[number];
 
+const outageState = sql`CASE WHEN ${ispOutages.endedAt} IS NULL THEN 'down'
+  ELSE coalesce(${ispOutages.resolvedHow}, 'open') END`;
+const outageSrState = sql`CASE WHEN ${ispOutages.srNotNeeded} THEN 'not-needed'
+  ELSE coalesce(${ispSrs.status}, 'none') END`;
+
+const outageList: ListConfig = {
+  columns: {
+    startedAt: ispOutages.startedAt,
+    endedAt: ispOutages.endedAt,
+    linkId: ispOutages.linkId,
+    linkName: ispLinks.name,
+    provider: ispLinks.provider,
+    locationId: ispLinks.locationId,
+    locationName: locations.name,
+    circuitId: ispLinks.circuitId,
+    cause: ispOutages.cause,
+    srId: ispOutages.srId,
+    srNumber: ispSrs.number,
+    resolvedBy: ispOutages.resolvedBy,
+    resolvedAt: ispOutages.resolvedAt,
+  },
+  computed: { state: outageState, srState: outageSrState, seconds: outageSeconds },
+  search: {
+    search: sql`concat_ws(' ', ${ispLinks.name}, ${ispLinks.provider}, ${locations.name},
+      ${ispLinks.circuitId}, ${ispLinks.serviceId}, ${ispLinks.accountId}, ${ispSrs.number},
+      ${ispOutages.remarks}, ${ispOutages.resolution})`,
+  },
+  defaultSort: ispOutages.startedAt,
+  tiebreak: ispOutages.id,
+};
+
+export async function listOutages(ctx: AuthContext, companyId: string, query: ResolvedListQuery) {
+  const parts = buildListParts(outageList, query);
+  const where = and(eq(ispOutages.companyId, companyId), atSites(ctx), parts.where);
+  const rows = await selectOutages()
+    .where(where)
+    .orderBy(parts.orderBy)
+    .limit(parts.limit)
+    .offset(parts.offset);
+  const [counted] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(ispOutages)
+    .innerJoin(ispLinks, eq(ispLinks.id, ispOutages.linkId))
+    .leftJoin(locations, eq(locations.id, ispLinks.locationId))
+    .leftJoin(ispSrs, eq(ispSrs.id, ispOutages.srId))
+    .where(where);
+  return { rows, total: counted?.count ?? 0 };
+}
+
 export async function getOutage(
   ctx: AuthContext,
   companyId: string,
   id: string,
 ): Promise<OutageRow | null> {
-  const [row] = await db
-    .select(outageColumns)
-    .from(ispOutages)
-    .innerJoin(ispLinks, eq(ispLinks.id, ispOutages.linkId))
-    .leftJoin(locations, eq(locations.id, ispLinks.locationId))
-    .leftJoin(users, eq(users.id, ispOutages.srRaisedBy))
-    .where(and(eq(ispOutages.id, id), eq(ispOutages.companyId, companyId), atSites(ctx)));
+  const [row] = await selectOutages().where(
+    and(eq(ispOutages.id, id), eq(ispOutages.companyId, companyId), atSites(ctx)),
+  );
   return row ?? null;
+}
+
+export async function outagesOfSr(srId: string): Promise<OutageRow[]> {
+  return selectOutages().where(eq(ispOutages.srId, srId)).orderBy(desc(ispOutages.startedAt));
 }
 
 export async function updateOutage(
@@ -608,21 +774,52 @@ export async function updateOutage(
 
 /** Outages still open since before `cutoff` that nobody has said anything about an SR for. */
 export async function openWithoutSr(companyId: string, cutoff: Date) {
+  return selectOutages().where(
+    and(
+      eq(ispOutages.companyId, companyId),
+      isNull(ispOutages.endedAt),
+      isNull(ispOutages.srId),
+      eq(ispOutages.srNotNeeded, false),
+      isNull(ispOutages.srToldAt),
+      lte(ispOutages.startedAt, cutoff),
+    ),
+  );
+}
+
+/** Outages still going since before `cutoff` that people have not been told of. */
+export async function openUntold(companyId: string, cutoff: Date) {
   return db
-    .select({ ...outageColumns, companyId: ispOutages.companyId })
+    .select({ linkId: ispOutages.linkId, startedAt: ispOutages.startedAt })
     .from(ispOutages)
-    .innerJoin(ispLinks, eq(ispLinks.id, ispOutages.linkId))
-    .leftJoin(locations, eq(locations.id, ispLinks.locationId))
-    .leftJoin(users, eq(users.id, ispOutages.srRaisedBy))
     .where(
       and(
         eq(ispOutages.companyId, companyId),
         isNull(ispOutages.endedAt),
-        isNull(ispOutages.srStatus),
-        isNull(ispOutages.srToldAt),
+        isNull(ispOutages.downToldAt),
         lte(ispOutages.startedAt, cutoff),
       ),
     );
+}
+
+/** Mark a link's present outage as told. False where it is over, or somebody else told it. */
+export async function claimTelling(linkId: string): Promise<boolean> {
+  const rows = await db
+    .update(ispOutages)
+    .set({ downToldAt: new Date() })
+    .where(
+      and(eq(ispOutages.linkId, linkId), isNull(ispOutages.endedAt), isNull(ispOutages.downToldAt)),
+    )
+    .returning({ id: ispOutages.id });
+  return rows.length > 0;
+}
+
+/** Whether people were told of the outage that ended at this moment. */
+export async function wasTold(linkId: string, endedAt: Date): Promise<boolean> {
+  const [row] = await db
+    .select({ at: ispOutages.downToldAt })
+    .from(ispOutages)
+    .where(and(eq(ispOutages.linkId, linkId), eq(ispOutages.endedAt, endedAt)));
+  return row?.at != null;
 }
 
 /** Active links whose plan ends by `day`, once for each expiry date. */

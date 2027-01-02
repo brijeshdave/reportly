@@ -8,12 +8,13 @@
 import {
   type AuthContext,
   ISP_CAUSE_LABELS,
+  OUTAGE_SR_LABELS,
   type PackIndicator,
   type PackSection,
   type PackSectionData,
   daysApart,
   formatDate,
-  formatDurationMinutes,
+  formatSeconds,
   formatStorage,
 } from "@reportly/shared";
 
@@ -213,7 +214,6 @@ async function internet(
   if (now.uptime === null && now.outages === 0) return null;
   const watched = was.uptime !== null || was.outages > 0;
   const uptime = (s: typeof now) => (s.uptime === null ? null : round(s.uptime, 2));
-  const SR = { raised: "Raised", "not-needed": "Not needed" };
   return {
     indicators: [
       indicator("internetUptime", "Internet uptime", uptime(now), uptime(was), {
@@ -271,15 +271,15 @@ async function internet(
           title: "Longest outages",
           columns: ["Link", "Provider", "Day", "Lasted", "Cause", "SR"],
           rows: [...outages]
-            .sort((a, b) => b.minutes - a.minutes)
+            .sort((a, b) => b.seconds - a.seconds)
             .slice(0, 8)
             .map((o) => [
               o.linkName,
               o.provider,
               formatDate(o.startedAt),
-              o.endedAt ? formatDurationMinutes(Math.max(1, o.minutes)) : "Still down",
+              o.endedAt ? formatSeconds(o.seconds) : "Still down",
               o.cause ? ISP_CAUSE_LABELS[o.cause] : "Not said",
-              o.srNumber ?? (o.srStatus ? SR[o.srStatus] : "None"),
+              o.srNumber ?? OUTAGE_SR_LABELS[o.srState],
             ]),
         },
       },

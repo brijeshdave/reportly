@@ -103,6 +103,7 @@ describe("visibleNavGroups", () => {
       "Cartridge setup",
       "Internet links",
       "Outages",
+      "Service requests",
       "Uptime graphs",
       "Reports",
       "Leaderboard",

@@ -30,8 +30,13 @@ import {
   civilDay,
   daysApart,
   formatDurationMinutes,
+  formatSeconds,
   ispCredentialsSchema,
+  outageStateOf,
   parseSignal,
+  type PaginatedResult,
+  type ResolvedListQuery,
+  toPaginatedResult,
   type updateOutageSchema,
 } from "@reportly/shared";
 import type { z } from "zod";
@@ -45,6 +50,7 @@ import { isFeatureOn } from "@/core/settings/features.js";
 import { getCompanySetting, getSystemSetting, setCompanySetting } from "@/core/settings/service.js";
 import { hourIn, startOfDayIn, timezoneFor, todayFor } from "@/core/timezone.js";
 import * as repo from "@/features/isp/repo.js";
+import { type SrRow, getSr } from "@/features/isp/srs-repo.js";
 import { stretches, totalsOf } from "@/features/isp/timeline.js";
 
 const SEAL = "isp-credentials";
@@ -54,7 +60,7 @@ const OLDEST_SIGNAL_DAYS = 31;
 
 const MONITOR_TAKEN = "Another link has this monitor ID on the same webhook.";
 
-const invalid = (message: string, fields?: FieldErrors) =>
+export const invalid = (message: string, fields?: FieldErrors) =>
   new AppError(400, ERROR_CODES.VALIDATION_ERROR, message, undefined, fields);
 const notFound = (message = "Not found") => new AppError(404, ERROR_CODES.NOT_FOUND, message);
 
@@ -103,7 +109,11 @@ export async function links(ctx: AuthContext, companyId: string): Promise<IspLin
   return rows.map((row) => toLink(row, hooks));
 }
 
-async function linkRow(ctx: AuthContext, companyId: string, id: string): Promise<repo.LinkRow> {
+export async function linkRow(
+  ctx: AuthContext,
+  companyId: string,
+  id: string,
+): Promise<repo.LinkRow> {
   const row = await repo.getLink(ctx, companyId, id);
   if (!row) throw notFound("Link not found");
   return row;
@@ -651,7 +661,13 @@ async function take(
   signal: repo.Signal,
   news = true,
 ): Promise<void> {
-  const result = await repo.recordSignal(companyId, linkId, signal);
+  const rules = await alerts(companyId);
+  const result = await repo.recordSignal(
+    companyId,
+    linkId,
+    signal,
+    rules.autoResolve ? rules.shortSeconds : null,
+  );
   if (!result.changed) return;
   const timeZone = await timezoneFor(companyId);
   const today = await todayFor(companyId);
@@ -659,28 +675,72 @@ async function take(
   if (day < today) await summariseDays(companyId, [linkId], day, addDays(today, -1), timeZone);
   if (!result.latest || !news) return;
 
-  const row = await repo.getLink(systemContext(companyId), companyId, linkId);
-  if (!row) return;
-  const where = row.locationName ? ` at ${row.locationName}` : "";
   if (signal.state === "down") {
-    await notify({
-      type: "isp.down",
-      companyId,
-      actorUserId: signal.recordedBy,
-      title: `${row.name} is down`,
-      body: `The ${row.provider} link${where} stopped responding.${signal.message ? ` ${signal.message}` : ""}`,
-      link: "/isp/outages",
-    });
+    // Somebody who recorded it by hand has already decided it is worth saying.
+    const left =
+      rules.holdAlerts && signal.source === "webhook"
+        ? signal.at.getTime() + rules.shortSeconds * 1000 - Date.now()
+        : 0;
+    if (left > 0) await lookAgainIn(left);
+    else await tellDown(companyId, linkId, signal.recordedBy, signal.message);
   } else if (result.was?.state === "down") {
-    const minutes = Math.max(1, (signal.at.getTime() - result.was.since.getTime()) / 60_000);
+    const seconds = (signal.at.getTime() - result.was.since.getTime()) / 1000;
+    // One kept quiet because it was short is not news now that it is over either.
+    if (!(await repo.wasTold(linkId, signal.at)) && seconds <= rules.shortSeconds) return;
+    const row = await repo.getLink(systemContext(companyId), companyId, linkId);
+    if (!row) return;
     await notify({
       type: "isp.restored",
       companyId,
       actorUserId: signal.recordedBy,
       title: `${row.name} is back`,
-      body: `The ${row.provider} link${where} was down for ${formatDurationMinutes(minutes)}.`,
+      body: `The ${row.provider} link${placeOf(row)} was down for ${formatSeconds(seconds)}.`,
       link: "/isp/outages",
     });
+  }
+}
+
+const placeOf = (row: repo.LinkRow) => (row.locationName ? ` at ${row.locationName}` : "");
+
+/** Say a link is down, once for each outage however many ways this is reached. */
+async function tellDown(
+  companyId: string,
+  linkId: string,
+  actorUserId: string | null,
+  message: string | null,
+): Promise<void> {
+  if (!(await repo.claimTelling(linkId))) return;
+  const row = await repo.getLink(systemContext(companyId), companyId, linkId);
+  if (!row) return;
+  await notify({
+    type: "isp.down",
+    companyId,
+    actorUserId,
+    title: `${row.name} is down`,
+    body: `The ${row.provider} link${placeOf(row)} stopped responding.${message ? ` ${message}` : ""}`,
+    link: "/isp/outages",
+  });
+}
+
+/**
+ * Run the checks as soon as a held alert is due. Lost, it only waits for the next regular
+ * look, a few minutes later.
+ */
+async function lookAgainIn(ms: number): Promise<void> {
+  // Loaded here because that module runs this one's checks.
+  const { ISP_JOB, getMaintenanceQueue } = await import("@/core/queue/maintenance.js");
+  try {
+    await getMaintenanceQueue().add(ISP_JOB, {}, { delay: ms + 1000, removeOnComplete: true });
+  } catch (err) {
+    logger.warn({ err, feature: "isp" }, "Could not time a held alert; the next check sends it");
+  }
+}
+
+async function tellHeld(companyId: string, rules: IspAlerts, now: Date): Promise<void> {
+  const wait = rules.holdAlerts ? rules.shortSeconds * 1000 : 0;
+  for (const o of await repo.openUntold(companyId, new Date(now.getTime() - wait))) {
+    const lasted = formatSeconds((now.getTime() - o.startedAt.getTime()) / 1000);
+    await tellDown(companyId, o.linkId, null, `Down for ${lasted} so far.`);
   }
 }
 
@@ -693,16 +753,21 @@ export async function events(ctx: AuthContext, companyId: string, id: string): P
 
 /* ---------------------------------- outages --------------------------------- */
 
-const minutesOf = (o: { startedAt: Date; endedAt: Date | null }) =>
-  Math.max(1, Math.round(((o.endedAt ?? new Date()).getTime() - o.startedAt.getTime()) / 60_000));
-
-const toOutage = (row: repo.OutageRow): IspOutage =>
+export const toOutage = ({
+  resolvedHow,
+  srNotNeeded,
+  srStatus,
+  srRaisedAt: _,
+  ...row
+}: repo.OutageRow): IspOutage =>
   ({
     ...row,
     startedAt: row.startedAt.toISOString(),
     endedAt: iso(row.endedAt),
-    srRaisedAt: iso(row.srRaisedAt),
-    minutes: minutesOf(row),
+    resolvedAt: iso(row.resolvedAt),
+    seconds: Math.round(((row.endedAt ?? new Date()).getTime() - row.startedAt.getTime()) / 1000),
+    state: outageStateOf({ endedAt: row.endedAt, resolvedHow }),
+    srState: srNotNeeded ? "not-needed" : (srStatus ?? "none"),
   }) as IspOutage;
 
 /** A span of days as instants: from the first midnight to the one after the last. */
@@ -720,16 +785,26 @@ function checkSpan(from: string, to: string): void {
   if (daysApart(from, to) > 366) throw invalid("Choose a year or less.");
 }
 
+/** Every outage of a span, for the management pack. */
 export async function outages(
   ctx: AuthContext,
   companyId: string,
   from: string,
   to: string,
-  filter: repo.IspFilter & { linkId?: string } = {},
+  filter: repo.IspFilter,
 ): Promise<IspOutage[]> {
   checkSpan(from, to);
   const { start, end } = await windowOf(companyId, from, to);
   return (await repo.outagesBetween(ctx, companyId, start, end, filter)).map(toOutage);
+}
+
+export async function listOutages(
+  ctx: AuthContext,
+  companyId: string,
+  query: ResolvedListQuery,
+): Promise<PaginatedResult<IspOutage>> {
+  const { rows, total } = await repo.listOutages(ctx, companyId, query);
+  return toPaginatedResult(rows.map(toOutage), total, query);
 }
 
 export async function outage(ctx: AuthContext, companyId: string, id: string): Promise<IspOutage> {
@@ -738,31 +813,53 @@ export async function outage(ctx: AuthContext, companyId: string, id: string): P
   return toOutage(row);
 }
 
+export async function srRow(ctx: AuthContext, companyId: string, id: string): Promise<SrRow> {
+  const row = await getSr(ctx, companyId, id);
+  if (!row) throw notFound("Service request not found");
+  return row;
+}
+
 export async function updateOutage(
   ctx: AuthContext,
   companyId: string,
   id: string,
-  { srRaisedAt, ...input }: z.output<typeof updateOutageSchema>,
+  input: z.output<typeof updateOutageSchema>,
 ): Promise<IspOutage> {
   const before = await outage(ctx, companyId, id);
-  const raised = input.srStatus === "raised";
-  const at = raised && srRaisedAt ? new Date(srRaisedAt) : null;
-  if (at && at > new Date()) {
-    throw invalid("Check the time.", { srRaisedAt: "That has not happened yet." });
+  if (input.srId && input.srId !== before.srId) {
+    const sr = await srRow(ctx, companyId, input.srId);
+    if (sr.linkId !== before.linkId) {
+      throw invalid("Check the SR.", { srId: "That SR is about another link." });
+    }
   }
-  await repo.updateOutage(id, {
-    ...input,
-    srNumber: raised ? input.srNumber : null,
-    srRaisedAt: at,
-    // Whoever first says it was raised. Filling in the rest later is not raising it.
-    ...(!raised
-      ? { srRaisedBy: null }
-      : before.srStatus === "raised"
-        ? {}
-        : { srRaisedBy: ctx.userId }),
-  });
+  await repo.updateOutage(id, input);
   return outage(ctx, companyId, id);
 }
+
+/** Say an outage has been dealt with, or that it has not after all. */
+export async function setResolved(
+  ctx: AuthContext,
+  companyId: string,
+  id: string,
+  resolved: boolean,
+): Promise<IspOutage> {
+  const before = await outage(ctx, companyId, id);
+  if (before.state === "down") throw invalid("The link is still down.");
+  const now = new Date();
+  await repo.updateOutage(
+    id,
+    resolved
+      ? { resolvedHow: "manual", resolvedAt: now, resolvedBy: ctx.userId }
+      : { resolvedHow: null, resolvedAt: null, resolvedBy: null, reopenedAt: now },
+  );
+  return outage(ctx, companyId, id);
+}
+
+/** How many past outages the company's limit would resolve. */
+export const countShort = async (ctx: AuthContext, companyId: string) =>
+  repo.countShort(ctx, companyId, (await alerts(companyId)).shortSeconds);
+export const resolveShort = async (ctx: AuthContext, companyId: string) =>
+  repo.resolveShort(ctx, companyId, (await alerts(companyId)).shortSeconds);
 
 /* ------------------------------- finished days ------------------------------ */
 
@@ -869,7 +966,9 @@ export async function runIspChecks(now = new Date()): Promise<{ companies: numbe
     if (!(await isFeatureOn("ispMonitoring", companyId))) continue;
     companies += 1;
     try {
-      const { srAfterMinutes, expiryNoticeDays } = await alerts(companyId);
+      const rules = await alerts(companyId);
+      const { srAfterMinutes, expiryNoticeDays } = rules;
+      await tellHeld(companyId, rules, now);
       await summariseFinished(companyId, now);
       await tellAboutSilence(companyId, now);
       if (srAfterMinutes !== null) await remindAboutSr(companyId, srAfterMinutes, now);
@@ -927,7 +1026,7 @@ export async function summary(
     uptime: uptimeOf(days),
     downMinutes: Math.round(days.reduce((sum, r) => sum + r.downSeconds, 0) / 60),
     outages: list.length,
-    withoutSr: list.filter((o) => o.srStatus === null).length,
+    withoutSr: list.filter((o) => !o.srId && !o.srNotNeeded && o.resolvedHow !== "auto").length,
     daily: groupBy(days, (d) => d.day).flatMap(([label, rows]) => {
       const value = uptimeOf(rows);
       return value === null ? [] : [{ label, value }];

@@ -31,6 +31,7 @@ import {
   LogIn,
   IdCard,
   Network,
+  PhoneCall,
   Database,
   Globe,
   Printer,
@@ -208,6 +209,13 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: Unplug,
         permission: PERMISSIONS.ISP_VIEW,
         words: "isp down sr service request",
+      },
+      {
+        label: "Service requests",
+        to: "/isp/requests",
+        icon: PhoneCall,
+        permission: PERMISSIONS.ISP_VIEW,
+        words: "isp sr support case ticket number provider",
       },
       {
         label: "Uptime graphs",

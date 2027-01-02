@@ -21,6 +21,11 @@ export function cellValue(row: ReportRow, column: string): string {
 // the room and the short ones (date, points) stay narrow — the printed report then
 // fits the page and wraps rather than overflowing. Unknown columns fall back to 1.
 const COLUMN_WEIGHT: Record<string, number> = {
+  srHistory: 4,
+  srUpdateText: 3.2,
+  srLastUpdate: 2.4,
+  resolution: 2.4,
+  remarks: 2.4,
   date: 1.1,
   kind: 0.9,
   title: 2.4,

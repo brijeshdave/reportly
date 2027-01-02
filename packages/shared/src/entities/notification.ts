@@ -468,6 +468,14 @@ export const NOTIFICATION_TYPES: readonly NotificationTypeDef[] = [
     defaultChannels: INAPP_AND_EMAIL,
   },
   {
+    type: "isp.sr",
+    category: "internet",
+    label: "A service request moved on",
+    description: "Somebody updated, closed or reopened a request you raised or have written on.",
+    audience: "explicit",
+    defaultChannels: DEFAULT_INAPP,
+  },
+  {
     type: "isp.expiring",
     lane: "action",
     category: "internet",

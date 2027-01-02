@@ -4,7 +4,8 @@ Keep every internet connection in one place, let your monitoring tool say when o
 down, and record what was done about it.
 
 A superadmin switches it on for a company under **Settings → Features**. It then appears
-as **Internet** in the side menu, with **Internet links**, **Outages** and **Uptime graphs**.
+as **Internet** in the side menu, with **Internet links**, **Outages**,
+**Service requests** and **Uptime graphs**.
 
 ## Adding links
 
@@ -14,6 +15,11 @@ and the uptime you were promised.
 
 **Login and notes** are kept encrypted and are never shown with the rest. Someone with
 the right to see them presses **Show**, and each look is written to the audit log.
+
+**Finding one.** The search box looks at everything but the login and notes: name,
+provider, circuit, service and account numbers, addresses and monitor ID. Type several words
+in any order. You can also narrow by site, provider, up or down, main or backup, and whether
+the link is still in use.
 
 ### From a spreadsheet
 
@@ -114,17 +120,64 @@ days is worked out again, and nobody is alerted.
 
 ## Dealing with an outage
 
-Each time a link goes down, an outage appears under **Internet → Outages**. Open it to record:
+Each time a link goes down, an outage appears under **Internet → Outages**. Search by link,
+provider, circuit ID or SR number, or open **Filters** for dates, site, cause, length, and
+how it was resolved. **Columns** adds the circuit ID, what fixed it and more.
 
-- the **service request**: raised, with its number and time, or not needed
-- the cause, who you spoke to, what they said and what fixed it
-- files, such as a screenshot or the provider's email
+Open one to record its cause, what fixed it, remarks and files. The **Resolved** column says
+where it stands:
+
+| Shows           | Means                                                      |
+| --------------- | ---------------------------------------------------------- |
+| Still down      | The link is not back yet                                   |
+| Needs attention | It is back, and nobody has said it is dealt with           |
+| Manual          | Somebody pressed **Mark as resolved**; their name is below |
+| Auto            | It was short, and resolved by itself                       |
+
+**Reopen** puts a resolved one back to **Needs attention**.
+
+### Short outages
+
+Many outages last seconds. Under **Internet links → Setup** say how long a short one is, in
+seconds or minutes, and choose either or both:
+
+- **Resolve short outages by themselves.** Once the link is back, a short outage becomes
+  **Auto** and needs no SR. It still counts in the uptime. One with an SR, a cause, notes or
+  files is left for you, and so is one somebody reopened. If a late message shows it lasted
+  longer, **Auto** is taken away.
+- **Wait before saying a link is down.** Nobody is told until the outage has lasted longer
+  than a short one. If the link is back before that, nobody is told at all. An outage
+  recorded by hand is always told at once.
+
+Both start switched off. To clear up what is already there, press **Find them** under
+**Past short outages**. You see how many there are before anything changes.
+
+## Service requests
+
+Press **Raise SR** on an outage, or under **Internet → Service requests**. Give the number, when
+it was raised, who you spoke to and what was said. The number can be left empty and added
+later. Tick every outage it is about: one request can cover several outages of the same link.
+
+To add a later outage to a request that is open, open the outage and choose it under **Part of
+which SR**. If none is needed, choose **Not needed** there.
+
+On the request's own page, anybody who holds `isp:log` can:
+
+- **Add update**, as often as needed. Each keeps its author and time, and cannot be changed
+  or deleted.
+- **Close SR**, whoever raised it, and resolve its outages at the same time.
+- **Reopen SR** if the fault comes back, saying why.
+- correct the number, contact or time. What changed is added to the history.
+- attach files.
+
+Closing a request never happens by itself, and a request raised by mistake is closed, not deleted.
 
 ## Who is told
 
 People who hold `isp:log` are told when a link goes down and when it comes back. If it
 is still down after 30 minutes and nobody has said anything about an SR, they are asked
-once. People who hold `isp:manage` are told 30 days before a plan expires. Both waits
+once. Whoever raised or wrote on a request is told when somebody else updates, closes or
+reopens it. People who hold `isp:manage` are told 30 days before a plan expires. Both waits
 are on the **Setup** tab of **Internet links**.
 
 ## Uptime, graphs and reports
@@ -133,17 +186,23 @@ When a day finishes, Reportly stores its uptime, downtime and outages for each l
 Uptime therefore never includes today. Time before a link's first signal is "not
 watched" and counts as neither up nor down.
 
-Under **Reports** there are seven:
+Under **Reports** there are eight:
 
 | Report              | Shows                                                    |
 | ------------------- | -------------------------------------------------------- |
 | Uptime by link      | Uptime, time down and longest outage, worst first        |
 | Day by day          | The stored summary of each day                           |
 | Outage log          | Every outage with its cause and SR                       |
-| Service requests    | How long each took to raise, and to be fixed             |
+| Service requests    | Each SR, how long it took to raise and to be fixed       |
+| SR history          | Every update, closing and reopening, and who made it     |
 | Provider comparison | Uptime and average time to fix, by provider              |
 | SLA by month        | Uptime against what was promised, met or missed          |
 | Site availability   | When a site had no working link at all, backups included |
+
+The reports with a row for a link, an outage or a request have a **Columns** list. Tick what
+you want: circuit, service and account numbers, addresses, support contacts, and everything
+about the SR, its updates included. Narrow them by **Location** or **Link**. Excel and print
+show the same columns. Logins and notes are never in a report.
 
 ## Who can do what
 
@@ -156,4 +215,4 @@ Under **Reports** there are seven:
 | `isp:secrets`  | See logins and notes                                      |
 
 **Internet links viewer**, **editor** and **admin** are ready-made roles. **Internet link
-reports viewer** opens the seven reports.
+reports viewer** opens the eight reports.

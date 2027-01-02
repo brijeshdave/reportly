@@ -96,6 +96,13 @@ const ELSEWHERE: Omit<SettingHit, "id">[] = [
     permission: PERMISSIONS.ISP_WEBHOOKS,
   },
   {
+    label: "Short internet outages",
+    where: "Internet links › Setup",
+    words: "isp auto resolve seconds minutes hold alert",
+    target: { to: "/isp", tab: "setup" },
+    permission: PERMISSIONS.ISP_MANAGE,
+  },
+  {
     label: "Internet link alerts",
     where: "Internet links › Setup",
     words: "isp outage webhook expiry sr",

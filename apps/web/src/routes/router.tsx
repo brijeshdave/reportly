@@ -126,6 +126,15 @@ const StorageLogPage = lazy(() =>
 const IspPage = lazy(() =>
   import("@/routes/isp/isp-page.js").then((m) => ({ default: m.IspPage })),
 );
+const ReportsListPage = lazy(() =>
+  import("@/routes/reports/reports-list.js").then((m) => ({ default: m.ReportsListPage })),
+);
+const IspSrsPage = lazy(() =>
+  import("@/routes/isp/sr-list.js").then((m) => ({ default: m.IspSrsPage })),
+);
+const IspSrPage = lazy(() =>
+  import("@/routes/isp/sr-page.js").then((m) => ({ default: m.IspSrPage })),
+);
 const IspOutagesPage = lazy(() =>
   import("@/routes/isp/isp-page.js").then((m) => ({ default: m.IspOutagesPage })),
 );
@@ -624,11 +633,11 @@ const myDayRoute = createRoute({
 const reportsListRoute = createRoute({
   getParentRoute: () => authedRoute,
   path: "/reports",
+  validateSearch: tabSearch,
   beforeLoad: requireAnyPermission(ALL_REPORT_VIEW_PERMISSIONS),
-  component: lazyRouteComponent(
-    () => import("@/routes/reports/reports-list.js"),
-    "ReportsListPage",
-  ),
+  component: function ReportsListRoute() {
+    return <ReportsListPage area={reportsListRoute.useSearch().tab} />;
+  },
 });
 const reportNewRoute = createRoute({
   getParentRoute: () => authedRoute,
@@ -1076,6 +1085,21 @@ const ispOutagesRoute = createRoute({
   beforeLoad: requirePermission(PERMISSIONS.ISP_VIEW),
   component: IspOutagesPage,
 });
+const ispSrsRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: "/isp/requests",
+  beforeLoad: requirePermission(PERMISSIONS.ISP_VIEW),
+  component: IspSrsPage,
+});
+const ispSrRoute = createRoute({
+  getParentRoute: () => authedRoute,
+  path: "/isp/requests/$srId",
+  beforeLoad: requirePermission(PERMISSIONS.ISP_VIEW),
+  component: function IspSrRoute() {
+    const { srId } = ispSrRoute.useParams();
+    return <IspSrPage key={srId} srId={srId} />;
+  },
+});
 const ispGraphsRoute = createRoute({
   getParentRoute: () => authedRoute,
   path: "/isp/graphs",
@@ -1336,6 +1360,8 @@ const routeTree = rootRoute.addChildren([
     storageLogRoute,
     ispRoute,
     ispOutagesRoute,
+    ispSrsRoute,
+    ispSrRoute,
     ispGraphsRoute,
     ispLinkRoute,
     memosRoute,
