@@ -15,9 +15,13 @@ import {
   type IspLink,
   type IspLinkInput,
   type IspOutage,
+  type IspSharedWebhook,
   type IspSummary,
   type IspWebhook,
+  MONITOR_ID_LENGTH,
   MOST_WEBHOOKS,
+  type MatchMonitor,
+  type ParsedSignal,
   type RecordSignal,
   type SaveIspWebhook,
   addDays,
@@ -45,6 +49,8 @@ const SEAL = "isp-credentials";
 const NOTHING: IspCredentials = { pppoeUser: null, pppoePassword: null, notes: null };
 /** How far back a signal may say something happened. */
 const OLDEST_SIGNAL_DAYS = 31;
+
+const MONITOR_TAKEN = "Another link has this monitor ID.";
 
 const invalid = (message: string, fields?: FieldErrors) =>
   new AppError(400, ERROR_CODES.VALIDATION_ERROR, message, undefined, fields);
@@ -151,14 +157,24 @@ async function checkLink(
   ctx: AuthContext,
   companyId: string,
   input: IspLinkInput,
-  id: string | null,
+  before: repo.LinkRow | null,
 ): Promise<void> {
+  const id = before?.id ?? null;
   const fields: FieldErrors = {};
   const same = await repo.linkNamed(companyId, input.name);
   if (same && same !== id) fields.name = "Another link has this name.";
   if (input.locationId) {
     const sites = await repo.sitesOf(ctx, companyId);
     if (!sites.some((s) => s.id === input.locationId)) fields.locationId = "Choose another site.";
+  }
+  // Only where it is new, so a link that shared one before this was asked can still be saved.
+  const newMonitor =
+    input.monitorId !== before?.monitorId || input.status !== before?.status
+      ? input.monitorId
+      : null;
+  if (newMonitor && input.status === "active") {
+    const others = await repo.linksWithMonitor(companyId, newMonitor);
+    if (others.some((other) => other !== id)) fields.monitorId = MONITOR_TAKEN;
   }
   if (Object.keys(fields).length > 0) throw invalid("Check the link.", fields);
 }
@@ -173,6 +189,7 @@ export async function createLink(
     ...input,
     credentialsSealed: reseal(null, secret),
   });
+  if (input.status === "active") await adopt(companyId, id, input.monitorId);
   return link(ctx, companyId, id);
 }
 
@@ -183,7 +200,7 @@ export async function updateLink(
   { credentials: secret, ...input }: IspLinkInput,
 ): Promise<IspLink> {
   const before = await linkRow(ctx, companyId, id);
-  await checkLink(ctx, companyId, input, id);
+  await checkLink(ctx, companyId, input, before);
   await repo.updateLink(id, {
     ...input,
     credentialsSealed: reseal(before.credentialsSealed, secret),
@@ -191,6 +208,7 @@ export async function updateLink(
   if (input.status === "discontinued" && before.status === "active") {
     await retire(companyId, id, ctx.userId);
   }
+  if (input.status === "active") await adopt(companyId, id, input.monitorId);
   return link(ctx, companyId, id);
 }
 
@@ -298,6 +316,19 @@ export async function revokeWebhook(
   await repo.deleteWebhooks(linkId, id);
 }
 
+const refused = () =>
+  new AppError(401, ERROR_CODES.UNAUTHENTICATED, "This webhook address or secret is not valid");
+
+/** When a signal says it happened, or now where its clock is ahead or it does not say. */
+function timeOf(signal: { at: Date | null }): Date {
+  const now = new Date();
+  const at = signal.at && signal.at < now ? signal.at : now;
+  if (tooOld(at)) throw invalid(`That was more than ${OLDEST_SIGNAL_DAYS} days ago`);
+  return at;
+}
+
+const tooOld = (at: Date) => Date.now() - at.getTime() > OLDEST_SIGNAL_DAYS * 86_400_000;
+
 /**
  * Take a signal from a monitoring tool.
  *
@@ -323,11 +354,7 @@ export async function receive(
     row.companyStatus !== "active" ||
     !(await isFeatureOn("ispMonitoring", row.companyId))
   ) {
-    throw new AppError(
-      401,
-      ERROR_CODES.UNAUTHENTICATED,
-      "This webhook address or secret is not valid",
-    );
+    throw refused();
   }
 
   const signal = parseSignal(body);
@@ -343,21 +370,165 @@ export async function receive(
       `This link is monitor ${row.monitorId}, and the message is about monitor ${signal.monitorId}`,
     );
   }
-  const now = new Date();
-  // A clock a little fast must not write a signal from the future.
-  const at = signal.at && signal.at < now ? signal.at : now;
-  if (now.getTime() - at.getTime() > OLDEST_SIGNAL_DAYS * 86_400_000) {
-    throw invalid(`That was more than ${OLDEST_SIGNAL_DAYS} days ago`);
-  }
-  await take(row.companyId, linkId, {
+  return record(row.companyId, linkId, signal, hook.name);
+}
+
+async function record(
+  companyId: string,
+  linkId: string,
+  signal: Extract<ParsedSignal, { kind: "signal" }>,
+  webhookName: string,
+): Promise<{ recorded: boolean; message: string }> {
+  await take(companyId, linkId, {
     state: signal.state,
-    at,
+    at: timeOf(signal),
     source: "webhook",
     message: signal.message,
     recordedBy: null,
-    webhookName: hook.name,
+    webhookName,
   });
   return { recorded: true, message: `Recorded as ${signal.state}.` };
+}
+
+/* ------------------------------- shared webhook ------------------------------ */
+
+const SHARED = "Shared webhook";
+const sharedPath = (companyId: string) => `/isp/hook/shared/${companyId}`;
+
+/** It speaks for every link of the company, so not for somebody kept to some of its sites. */
+function requireEverySite(ctx: AuthContext): void {
+  if (ctx.isSuperadmin || ctx.locationIds === "all") return;
+  throw new AppError(
+    403,
+    ERROR_CODES.FORBIDDEN,
+    "The shared webhook covers every site, and you can only see some of them.",
+  );
+}
+
+export async function sharedWebhook(
+  ctx: AuthContext,
+  companyId: string,
+): Promise<IspSharedWebhook> {
+  requireEverySite(ctx);
+  const row = await repo.sharedWebhook(companyId);
+  const numbers = (await repo.listLinks(ctx, companyId))
+    .filter((l) => l.status === "active")
+    .map((l) => l.monitorId);
+  return {
+    path: sharedPath(companyId),
+    setAt: iso(row?.setAt ?? null),
+    lastHeardAt: iso(row?.lastHeardAt ?? null),
+    waiting: (await repo.waitingMonitors(companyId))
+      .map((m) => ({ ...m, links: numbers.filter((n) => n === m.monitorId).length }))
+      // An import can give a link its number without looking here.
+      .filter((m) => m.links !== 1)
+      .map(({ monitorId, name, state, at, links }) => ({
+        monitorId,
+        name,
+        state: state as "up" | "down",
+        at: at.toISOString(),
+        clash: links > 1,
+      })),
+  };
+}
+
+/** Make it, or make a new secret that ends the old one. The only time it can be read. */
+export async function makeSharedWebhook(
+  ctx: AuthContext,
+  companyId: string,
+): Promise<{ path: string; secret: string }> {
+  requireEverySite(ctx);
+  const secret = newSecret();
+  await repo.saveSharedWebhook(companyId, fingerprint(secret));
+  return { path: sharedPath(companyId), secret };
+}
+
+export async function revokeSharedWebhook(ctx: AuthContext, companyId: string): Promise<void> {
+  requireEverySite(ctx);
+  await repo.deleteSharedWebhook(companyId);
+}
+
+/** Say which link a monitor watches. What it last said is then recorded for that link. */
+export async function matchMonitor(
+  ctx: AuthContext,
+  companyId: string,
+  { monitorId, linkId }: MatchMonitor,
+): Promise<void> {
+  requireEverySite(ctx);
+  const row = await linkRow(ctx, companyId, linkId);
+  if (row.status !== "active") throw invalid("A discontinued link takes no signals.");
+  const others = await repo.linksWithMonitor(companyId, monitorId);
+  if (others.some((id) => id !== linkId)) throw invalid(MONITOR_TAKEN);
+  await repo.updateLink(linkId, { monitorId });
+  await adopt(companyId, linkId, monitorId);
+}
+
+/**
+ * Give a link what its monitor said while no link had its number.
+ *
+ * The tool only calls when something changes, so a link matched during an outage would
+ * otherwise not be known to be down until it was up again.
+ */
+async function adopt(companyId: string, linkId: string, monitorId: string | null): Promise<void> {
+  if (!monitorId) return;
+  // Still shared with another link: there is no telling which one it means.
+  if ((await repo.linksWithMonitor(companyId, monitorId)).length !== 1) return;
+  const said = await repo.takeWaiting(companyId, monitorId);
+  if (!said || tooOld(said.at)) return;
+  await take(companyId, linkId, {
+    state: said.state as "up" | "down",
+    at: said.at,
+    source: "webhook",
+    message: said.message,
+    recordedBy: null,
+    webhookName: SHARED,
+  });
+}
+
+/**
+ * Take a signal about any of a company's links, told apart by monitor number.
+ *
+ * Refused the same way as `receive`. A monitor without a link is answered as a success,
+ * because the same notification may well be on monitors that are not internet links.
+ */
+export async function receiveShared(
+  companyId: string,
+  secret: string | null,
+  body: unknown,
+): Promise<{ recorded: boolean; message: string }> {
+  const row = await repo.sharedWebhook(companyId);
+  const given = Buffer.from(fingerprint(secret ?? ""));
+  const known = Buffer.from(row?.hash ?? fingerprint(randomBytes(8).toString("hex")));
+  if (
+    !timingSafeEqual(given, known) ||
+    row?.companyStatus !== "active" ||
+    !(await isFeatureOn("ispMonitoring", companyId))
+  ) {
+    throw refused();
+  }
+
+  const signal = parseSignal(body);
+  if (signal.kind === "invalid") throw invalid(signal.reason);
+  await repo.heardShared(companyId);
+  if (signal.kind === "ignored") return { recorded: false, message: signal.reason };
+  const { monitorId } = signal;
+  if (!monitorId) throw invalid('Say which monitor this is about: "monitorId": "12".');
+  if (monitorId.length > MONITOR_ID_LENGTH) throw invalid("That monitor ID is too long.");
+
+  const matches = await repo.linksWithMonitor(companyId, monitorId);
+  if (matches.length === 1) return record(companyId, matches[0]!, signal, SHARED);
+  await repo.keepWaiting({
+    companyId,
+    monitorId,
+    name: signal.monitorName,
+    state: signal.state,
+    at: timeOf(signal),
+    message: signal.message,
+  });
+  return {
+    recorded: false,
+    message: `${matches.length ? "Several links have" : "No link has"} monitor ID ${monitorId}. See Internet links, Setup.`,
+  };
 }
 
 export async function recordByHand(

@@ -77,6 +77,7 @@ export const ISP_DETAIL_FIELDS = [
 export type IspDetailKey = (typeof ISP_DETAIL_FIELDS)[number]["key"];
 const DETAIL_KEYS = ISP_DETAIL_FIELDS.map((f) => f.key) as [IspDetailKey, ...IspDetailKey[]];
 
+export const MONITOR_ID_LENGTH = 60;
 const words = (max: number) => z.string().trim().max(max).nullable().default(null);
 
 /** Kept encrypted, and shown only to somebody who may see them. */
@@ -114,7 +115,7 @@ export const saveIspLinkSchema = z.object({
     .default(null),
   monthlyCost: z.number({ message: "Type a number." }).min(0).nullable().default(null),
   /** The number a monitoring tool knows it by, checked against what it sends. */
-  monitorId: words(60),
+  monitorId: words(MONITOR_ID_LENGTH),
   details: z.partialRecord(z.enum(DETAIL_KEYS), z.string().trim().max(500)).default({}),
   /** Only what is sent is changed; null clears it. */
   credentials: ispCredentialsSchema.partial().optional(),
@@ -165,6 +166,33 @@ export const ispWebhookSchema = z.object({
   secret: z.string(),
 });
 export type IspWebhook = z.infer<typeof ispWebhookSchema>;
+
+/** A monitor the shared webhook spoke of that has no link to go to. */
+export const ispWaitingMonitorSchema = z.object({
+  monitorId: z.string(),
+  name: z.string().nullable(),
+  state: z.enum(["up", "down"]),
+  at: z.string(),
+  /** Several links have its number, so none of them can be chosen. */
+  clash: z.boolean(),
+});
+export type IspWaitingMonitor = z.infer<typeof ispWaitingMonitorSchema>;
+
+/** The one webhook for all of a company's links. */
+export const ispSharedWebhookSchema = z.object({
+  path: z.string(),
+  /** Null until one is made. */
+  setAt: z.string().nullable(),
+  lastHeardAt: z.string().nullable(),
+  waiting: z.array(ispWaitingMonitorSchema),
+});
+export type IspSharedWebhook = z.infer<typeof ispSharedWebhookSchema>;
+
+export const matchMonitorSchema = z.object({
+  monitorId: z.string().trim().min(1).max(MONITOR_ID_LENGTH),
+  linkId: z.guid({ message: "Choose a link." }),
+});
+export type MatchMonitor = z.infer<typeof matchMonitorSchema>;
 
 export const recordSignalSchema = z
   .object({
@@ -292,6 +320,7 @@ export type ParsedSignal =
       at: Date | null;
       message: string | null;
       monitorId: string | null;
+      monitorName: string | null;
     }
   | { kind: "ignored"; reason: string }
   | { kind: "invalid"; reason: string };
@@ -351,6 +380,7 @@ export function parseSignal(body: unknown): ParsedSignal {
       at: at === "bad" ? null : at,
       message: asText(beat.msg)?.slice(0, 500) ?? null,
       monitorId: asText(monitor?.id) ?? asText(beat.monitorID),
+      monitorName: asText(monitor?.name)?.slice(0, 200) ?? null,
     };
   }
 
@@ -371,5 +401,6 @@ export function parseSignal(body: unknown): ParsedSignal {
     at,
     message: asText(data.message)?.slice(0, 500) ?? null,
     monitorId: asText(data.monitorId),
+    monitorName: asText(data.monitorName)?.slice(0, 200) ?? null,
   };
 }

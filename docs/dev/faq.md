@@ -108,8 +108,8 @@ database. A new background worker must be passed to `holdDuringMaintenance` in `
 
 ### How does an internet link's webhook stay safe?
 
-`POST /isp/hook/:id` is the one route that writes without a session. The id only says
-which link; a 256-bit secret in a header proves the caller, and only its SHA-256 is
+`POST /isp/hook/:id` and `POST /isp/hook/shared/:companyId` are the only routes that write
+without a session. The id only says which link, or whose links; a 256-bit secret in a header proves the caller, and only its SHA-256 is
 stored. A wrong secret, an unknown link, a discontinued one and a company with the
 feature off all get the same 401, so the route cannot be used to find links. It is
 rate limited by address and by link, and all it can do is say up or down.

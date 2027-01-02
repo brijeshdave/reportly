@@ -8,9 +8,11 @@ import {
   ispEventSchema,
   ispLinkSchema,
   ispOutageSchema,
+  ispSharedWebhookSchema,
   ispSummarySchema,
   ispWebhookSchema,
   logDaySchema,
+  matchMonitorSchema,
   recordSignalSchema,
   saveIspLinkSchema,
   saveIspWebhookSchema,
@@ -81,6 +83,106 @@ export async function ispRoutes(fastify: FastifyInstance): Promise<void> {
       await consumeRateLimit(`isp-hook:ip:${request.ip}`, 300, 60);
       await consumeRateLimit(`isp-hook:link:${request.params.id}`, 60, 60);
       return isp.receive(request.params.id, secretOf(request), request.body);
+    },
+  );
+
+  app.post(
+    "/isp/hook/shared/:id",
+    {
+      bodyLimit: 64 * 1024,
+      schema: {
+        tags,
+        summary: "Say any of a company's links is up or down (called by a monitoring tool)",
+        description:
+          "As `/isp/hook/{id}`, with the company's id and its shared secret. The link is the one " +
+          "with the message's monitor ID: Uptime Kuma sends it, and a plain body adds " +
+          '`"monitorId": "12"`. One that no link has is kept to be matched, and answered with ' +
+          "`recorded: false`.",
+        params: idParams,
+        response: { 200: z.object({ recorded: z.boolean(), message: z.string() }) },
+      },
+    },
+    async (request) => {
+      await assertNotRestoring();
+      await consumeRateLimit(`isp-hook:ip:${request.ip}`, 300, 60);
+      await consumeRateLimit(`isp-hook:company:${request.params.id}`, 300, 60);
+      return isp.receiveShared(request.params.id, secretOf(request), request.body);
+    },
+  );
+
+  app.get(
+    "/isp/webhook",
+    {
+      preHandler: guard(PERMISSIONS.ISP_WEBHOOKS),
+      schema: {
+        tags,
+        summary: "The shared webhook, and the monitors it spoke of that no link has",
+        response: { 200: ispSharedWebhookSchema },
+      },
+    },
+    async (request) => isp.sharedWebhook(request.ctx!, await isp.requireIsp(request.ctx!)),
+  );
+
+  app.post(
+    "/isp/webhook",
+    {
+      preHandler: guard(PERMISSIONS.ISP_WEBHOOKS),
+      schema: {
+        tags,
+        summary: "Make the shared webhook, or a new secret that ends its old one. Shown once",
+        response: { 201: ispWebhookSchema.omit({ id: true }) },
+      },
+    },
+    async (request, reply) => {
+      const companyId = await isp.requireIsp(request.ctx!);
+      const made = await isp.makeSharedWebhook(request.ctx!, companyId);
+      await recordAudit(request, request.ctx!, { action: "isp.shared-webhook.secret" });
+      reply.header("cache-control", "no-store");
+      return reply.status(201).send(made);
+    },
+  );
+
+  app.delete(
+    "/isp/webhook",
+    {
+      preHandler: guard(PERMISSIONS.ISP_WEBHOOKS),
+      schema: {
+        tags,
+        summary: "Revoke the shared webhook. The links' own go on working",
+        response: { 204: z.null() },
+      },
+    },
+    async (request, reply) => {
+      const companyId = await isp.requireIsp(request.ctx!);
+      await isp.revokeSharedWebhook(request.ctx!, companyId);
+      await recordAudit(request, request.ctx!, { action: "isp.shared-webhook.revoke" });
+      return reply.status(204).send(null);
+    },
+  );
+
+  app.post(
+    "/isp/webhook/monitors",
+    {
+      // It changes the link, so it needs what changing a link needs.
+      preHandler: [
+        ...guard(PERMISSIONS.ISP_WEBHOOKS),
+        app.requirePermission(PERMISSIONS.ISP_MANAGE),
+      ],
+      schema: {
+        tags,
+        summary: "Say which link a monitor watches, and record what it last said",
+        body: matchMonitorSchema,
+        response: { 204: z.null() },
+      },
+    },
+    async (request, reply) => {
+      const companyId = await isp.requireIsp(request.ctx!);
+      await isp.matchMonitor(request.ctx!, companyId, request.body);
+      await recordAudit(request, request.ctx!, {
+        action: "isp.monitor.match",
+        details: request.body,
+      });
+      return reply.status(204).send(null);
     },
   );
 

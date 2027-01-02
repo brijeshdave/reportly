@@ -87,5 +87,26 @@ test("a link goes down and up by webhook, and its SR is recorded", async ({ page
   await menu.getByRole("link", { name: "Internet links" }).click();
   await page.getByRole("tab", { name: "Setup" }).click();
   await expect(page.getByLabel(/^Minutes down before/)).toHaveValue("30");
+
+  // One webhook for every link: a monitor nobody knows is matched to the link once.
+  await page.getByRole("button", { name: "Create shared webhook" }).click();
+  const sharedUrl = await page.getByLabel("Shared address", { exact: true }).inputValue();
+  const sharedSecret = await page.getByLabel("Secret", { exact: true }).inputValue();
+  const monitor = unique("Kuma");
+  const id = Date.now();
+  const sent = await tool.post(sharedUrl, {
+    headers: { Authorization: `Bearer ${sharedSecret}` },
+    data: { heartbeat: { status: 0, msg: "timeout" }, monitor: { id, name: monitor } },
+  });
+  expect(sent.status()).toBe(200);
+  await page.reload();
+  await page.getByLabel(`Link for ${monitor}`).selectOption({ label: name });
+  await page.screenshot({ path: "test-results/isp-shared-webhook.png", fullPage: true });
+  await page.getByRole("button", { name: `Match ${monitor}` }).click();
+  await expect(page.getByText(monitor)).toBeHidden();
+  await page.getByRole("tab", { name: "Links" }).click();
+  await expect(
+    page.getByRole("listitem").filter({ hasText: name }).getByText("Down", { exact: true }),
+  ).toBeVisible();
   await tool.dispose();
 });

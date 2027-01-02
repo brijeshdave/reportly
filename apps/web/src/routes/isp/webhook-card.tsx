@@ -188,7 +188,7 @@ function WebhookForm({
   );
 }
 
-function Secret({ secret }: { secret: string }) {
+export function Secret({ secret }: { secret: string }) {
   return (
     <div className="space-y-3">
       <Alert tone="warning">Copy the secret now. It is not shown again.</Alert>
@@ -208,8 +208,9 @@ function HowTo() {
       <div className="mt-3 space-y-3 text-muted-foreground">
         <p>
           <strong className="text-foreground">Uptime Kuma.</strong> Add a notification of type
-          Webhook, paste the address, choose JSON as the body, and paste the additional headers. Use
-          a separate notification for each link.
+          Webhook, paste the address, choose JSON as the body, and paste the additional headers. To
+          use one notification for every link, make the shared webhook under Internet links, Setup
+          instead.
         </p>
         <p>
           <strong className="text-foreground">Power Automate, n8n and others.</strong> Send an HTTP
@@ -229,7 +230,7 @@ function HowTo() {
 }
 
 /** A value to carry elsewhere. Selected on focus, as copying needs a secure address. */
-function Copyable({ label, value }: { label: string; value: string }) {
+export function Copyable({ label, value }: { label: string; value: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <div>

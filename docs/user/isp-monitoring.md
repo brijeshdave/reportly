@@ -28,14 +28,47 @@ Press **Import** and download the template, or upload a sheet with the same head
 
 ## Connecting a monitoring tool
 
+There are two ways. With the **shared webhook**, one address serves every link of the
+company. With a link's **own webhook**, an address serves that link alone. Both can be used
+at once. The tool must be able to reach Reportly's address.
+
+### One webhook for every link
+
+Best for Uptime Kuma, which then needs a single notification. Open **Internet links →
+Setup** and press **Create shared webhook**. The secret is shown once, so copy it then.
+
+In Uptime Kuma:
+
+1. Add one notification of type **Webhook**. Paste the address as the **Post URL** and
+   choose **JSON** as the body.
+2. Turn on **Additional Headers** and paste the line Reportly shows.
+3. Press **Test**. Reportly answers that the webhook works and records nothing.
+4. Switch the notification on for each internet monitor.
+
+Each message goes to the link whose **Monitor ID** is the number Uptime Kuma gives the
+monitor, which is the last part of the address of the monitor's page. You need not look it
+up: a monitor that no link has appears on the same card after its first message. Choose its
+link and press **Match**. What it last said is recorded at once, so a link that is down then
+shows as down.
+
+- Two active links in a company cannot have the same Monitor ID.
+- Use it with one Uptime Kuma server only, as two servers give out the same numbers. Give
+  the links of a second server their own webhooks, and leave their Monitor ID empty.
+- Each company has its own shared webhook. It covers every site, so somebody limited to
+  some sites cannot open it.
+- Once it works, switch the old notifications off in Uptime Kuma and revoke the links' own
+  webhooks.
+
+Another tool can use it too, by adding `"monitorId": "12"` to the body shown below.
+
+### A webhook for one link
+
 Open the link, press **Add a webhook** and name the tool. You get an address and a secret.
 The secret is shown once, so copy it then.
 
 A link can have up to ten webhooks. Give each tool its own: the address is the same and the
 secrets differ, so **New secret** or **Revoke** on one leaves the others working. The
 link's history says which tool reported each change.
-
-The tool must be able to reach Reportly's address.
 
 **Uptime Kuma.** Add a notification of type **Webhook** for each link:
 
@@ -118,7 +151,7 @@ Under **Reports** there are seven:
 | `isp:view`     | See the links, outages and graphs                         |
 | `isp:log`      | Record outages and SRs, and be told when a link goes down |
 | `isp:manage`   | Add, change and import links, and set the reminders       |
-| `isp:webhooks` | Add, change and revoke webhooks                           |
+| `isp:webhooks` | Add, change and revoke webhooks, the shared one included  |
 | `isp:secrets`  | See logins and notes                                      |
 
 **Internet links viewer**, **editor** and **admin** are ready-made roles. **Internet link

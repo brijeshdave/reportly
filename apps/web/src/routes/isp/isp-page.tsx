@@ -12,6 +12,7 @@ import { AlertSettings } from "@/routes/isp/alert-settings.js";
 import { IspGraphs } from "@/routes/isp/isp-graphs.js";
 import { LinksTab } from "@/routes/isp/links-tab.js";
 import { OutageList } from "@/routes/isp/outage-list.js";
+import { SharedWebhook } from "@/routes/isp/shared-webhook.js";
 
 const TABS = [
   { id: "links", label: "Links" },
@@ -42,6 +43,7 @@ function Header({ title, description }: { title: string; description: string }) 
 export function IspPage({ tab }: { tab: string }) {
   const navigate = useNavigate({ from: "/isp" });
   const canManage = usePermission(PERMISSIONS.ISP_MANAGE);
+  const canHook = usePermission(PERMISSIONS.ISP_WEBHOOKS);
   const active = canManage && tab === "setup" ? "setup" : "links";
   return (
     <>
@@ -55,6 +57,7 @@ export function IspPage({ tab }: { tab: string }) {
       ) : null}
       {active === "setup" ? (
         <TabPanel id="setup" active={active}>
+          {canHook ? <SharedWebhook /> : null}
           <AlertSettings />
         </TabPanel>
       ) : (

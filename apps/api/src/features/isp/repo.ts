@@ -25,6 +25,8 @@ import {
   ispEvents,
   ispLinks,
   ispOutages,
+  ispSharedWebhooks,
+  ispWaitingMonitors,
   ispWebhooks,
   locations,
   users,
@@ -203,6 +205,109 @@ export async function deleteWebhooks(linkId: string, id?: string): Promise<void>
   await db
     .delete(ispWebhooks)
     .where(and(eq(ispWebhooks.linkId, linkId), id ? eq(ispWebhooks.id, id) : undefined));
+}
+
+/* ------------------------------- shared webhook ------------------------------ */
+
+export async function sharedWebhook(companyId: string) {
+  const [row] = await db
+    .select({
+      hash: ispSharedWebhooks.hash,
+      setAt: ispSharedWebhooks.setAt,
+      lastHeardAt: ispSharedWebhooks.lastHeardAt,
+      companyStatus: companies.status,
+    })
+    .from(ispSharedWebhooks)
+    .innerJoin(companies, eq(companies.id, ispSharedWebhooks.companyId))
+    .where(eq(ispSharedWebhooks.companyId, companyId));
+  return row ?? null;
+}
+
+/** Make the company's shared webhook, or end its old secret with a new one. */
+export async function saveSharedWebhook(companyId: string, hash: string): Promise<void> {
+  const now = new Date();
+  await db
+    .insert(ispSharedWebhooks)
+    .values({ companyId, hash, setAt: now })
+    .onConflictDoUpdate({
+      target: ispSharedWebhooks.companyId,
+      set: { hash, setAt: now, updatedAt: now },
+    });
+}
+
+export async function heardShared(companyId: string): Promise<void> {
+  await db
+    .update(ispSharedWebhooks)
+    .set({ lastHeardAt: new Date() })
+    .where(eq(ispSharedWebhooks.companyId, companyId));
+}
+
+export async function deleteSharedWebhook(companyId: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    await tx.delete(ispSharedWebhooks).where(eq(ispSharedWebhooks.companyId, companyId));
+    await tx.delete(ispWaitingMonitors).where(eq(ispWaitingMonitors.companyId, companyId));
+  });
+}
+
+/** The active links with a monitor number. One, unless it was typed on two before that was refused. */
+export async function linksWithMonitor(companyId: string, monitorId: string): Promise<string[]> {
+  const rows = await db
+    .select({ id: ispLinks.id })
+    .from(ispLinks)
+    .where(
+      and(
+        eq(ispLinks.companyId, companyId),
+        eq(ispLinks.status, "active"),
+        eq(ispLinks.monitorId, monitorId),
+      ),
+    );
+  return rows.map((r) => r.id);
+}
+
+export type WaitingRow = typeof ispWaitingMonitors.$inferSelect;
+/** More than this and something is wrong at the sender. The rest are not kept. */
+const MOST_WAITING = 200;
+
+/** Keep the newest thing a monitor without a link said. */
+export async function keepWaiting(
+  values: Pick<WaitingRow, "companyId" | "monitorId" | "name" | "state" | "at" | "message">,
+): Promise<void> {
+  const { companyId, monitorId, ...said } = values;
+  const others = await db.$count(
+    ispWaitingMonitors,
+    and(eq(ispWaitingMonitors.companyId, companyId), ne(ispWaitingMonitors.monitorId, monitorId)),
+  );
+  if (others >= MOST_WAITING) return;
+  await db
+    .insert(ispWaitingMonitors)
+    .values(values)
+    .onConflictDoUpdate({
+      target: [ispWaitingMonitors.companyId, ispWaitingMonitors.monitorId],
+      set: { ...said, updatedAt: new Date() },
+      setWhere: lte(ispWaitingMonitors.at, values.at),
+    });
+}
+
+export async function waitingMonitors(companyId: string): Promise<WaitingRow[]> {
+  return db
+    .select()
+    .from(ispWaitingMonitors)
+    .where(eq(ispWaitingMonitors.companyId, companyId))
+    .orderBy(asc(ispWaitingMonitors.name), asc(ispWaitingMonitors.monitorId));
+}
+
+/** Remove a waiting monitor and say what it last said, so only one caller acts on it. */
+export async function takeWaiting(
+  companyId: string,
+  monitorId: string,
+): Promise<WaitingRow | null> {
+  const [row] = await db
+    .delete(ispWaitingMonitors)
+    .where(
+      and(eq(ispWaitingMonitors.companyId, companyId), eq(ispWaitingMonitors.monitorId, monitorId)),
+    )
+    .returning();
+  return row ?? null;
 }
 
 /** Webhooks that should have called by now, that nobody has been told about. */

@@ -18,6 +18,7 @@ describe("parseSignal", () => {
       at: new Date("2026-12-24T05:00:00.250Z"),
       message: "timeout",
       monitorId: "10",
+      monitorName: "RS Kos Ishan",
     });
     expect(parseSignal(kuma(1))).toMatchObject({ state: "up" });
   });

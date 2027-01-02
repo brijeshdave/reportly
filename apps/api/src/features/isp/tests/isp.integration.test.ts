@@ -17,6 +17,7 @@ import {
   ispEvents,
   ispLinks,
   ispOutages,
+  ispSharedWebhooks,
   ispWebhooks,
   roles,
   users,
@@ -252,6 +253,135 @@ describe("the webhook", () => {
     expect(event!.at.getTime()).toBeLessThanOrEqual(Date.now());
     const old = await call({ status: "up", time: at(new Date(Date.now() - 40 * 24 * HOUR)) });
     expect(old.statusCode).toBe(400);
+  });
+});
+
+describe("the shared webhook", () => {
+  const PATH = `/isp/hook/shared/${COMPANY}`;
+  const beat = (id: number, status: number, name = `Monitor ${id}`) => ({
+    heartbeat: { status, monitorID: id, msg: "Ping" },
+    monitor: { id, name },
+  });
+  let secret: string;
+  const shared = (body: unknown, key = secret) =>
+    call(body, { authorization: `Bearer ${key}` }, PATH);
+  const setup = async () => (await as(admin, "GET", "/isp/webhook")).json();
+  const addLink = async (name: string, monitorId: string | null) =>
+    as(admin, "POST", "/isp/links", { name, provider: "Jio", monitorId });
+  const stateOf = async (id: string) =>
+    (await db.select().from(ispLinks).where(eq(ispLinks.id, id)))[0]!.state;
+
+  beforeEach(async () => {
+    const made = await as(admin, "POST", "/isp/webhook");
+    expect(made.statusCode, made.body).toBe(201);
+    expect(made.json().path).toBe(PATH);
+    secret = made.json().secret;
+  });
+
+  it("takes each message to the link with its monitor number, and to no other", async () => {
+    const other = (await addLink("Plant Fibre", "20")).json().id;
+    expect((await shared(beat(20, 0))).json()).toMatchObject({ recorded: true });
+    expect(await stateOf(other)).toBe("down");
+    expect(await stateOf(linkId)).toBe("unknown");
+    await shared(beat(10, 1));
+    expect(await stateOf(linkId)).toBe("up");
+    expect(await stateOf(other)).toBe("down");
+    const [event] = await db.select().from(ispEvents).where(eq(ispEvents.linkId, other));
+    expect(event!.webhookName).toBe("Shared webhook");
+  });
+
+  it("refuses everything wrong the same way, and keeps the two kinds of secret apart", async () => {
+    const wrong = await shared(beat(10, 0), "nope");
+    const linkSecret = await shared(beat(10, 0), hook.secret);
+    const onLink = await call(beat(10, 0), { authorization: `Bearer ${secret}` });
+    const nobody = await call(
+      beat(10, 0),
+      { authorization: `Bearer ${secret}` },
+      `/isp/hook/shared/${linkId}`,
+    );
+    const old = secret;
+    secret = (await as(admin, "POST", "/isp/webhook")).json().secret;
+    const replaced = await shared(beat(10, 0), old);
+    await as(admin, "PUT", `/companies/${COMPANY}/features/ispMonitoring`, { enabled: false });
+    const off = await shared(beat(10, 0));
+    await as(admin, "PUT", `/companies/${COMPANY}/features/ispMonitoring`, { enabled: true });
+    expect((await as(admin, "DELETE", "/isp/webhook")).statusCode).toBe(204);
+    const revoked = await shared(beat(10, 0));
+    for (const res of [wrong, linkSecret, onLink, nobody, replaced, off, revoked]) {
+      expect(res.statusCode, res.body).toBe(401);
+      expect(res.json().error.message).toBe(wrong.json().error.message);
+    }
+    expect(await db.select().from(ispEvents)).toHaveLength(0);
+    // The link's own is not touched by any of it.
+    expect((await call({ status: "up" })).statusCode).toBe(200);
+  });
+
+  it("stores only a fingerprint, and answers the test button", async () => {
+    const [row] = await db.select().from(ispSharedWebhooks);
+    expect(JSON.stringify(row)).not.toContain(secret);
+    expect((await shared({ heartbeat: null, msg: "Testing" })).json().recorded).toBe(false);
+    expect(await setup()).toMatchObject({ waiting: [], lastHeardAt: expect.any(String) });
+    expect((await shared({ status: "down" })).statusCode).toBe(400);
+  });
+
+  it("holds a monitor no link has, and records what it said once matched", async () => {
+    const res = await shared(beat(77, 0, "Backup line"));
+    expect(res.statusCode).toBe(200);
+    expect(res.json().recorded).toBe(false);
+    expect((await setup()).waiting).toMatchObject([
+      { monitorId: "77", name: "Backup line", state: "down", clash: false },
+    ]);
+    const link = (await addLink("Backup", null)).json().id;
+    const taken = await as(admin, "POST", "/isp/webhook/monitors", {
+      monitorId: "10",
+      linkId: link,
+    });
+    expect(taken.statusCode).toBe(400);
+    const matched = await as(admin, "POST", "/isp/webhook/monitors", {
+      monitorId: "77",
+      linkId: link,
+    });
+    expect(matched.statusCode, matched.body).toBe(204);
+    expect(await stateOf(link)).toBe("down");
+    expect(await queued("isp.down")).toHaveLength(1);
+    expect((await setup()).waiting).toEqual([]);
+    await shared(beat(77, 1, "Backup line"));
+    expect(await stateOf(link)).toBe("up");
+  });
+
+  it("does not let two active links have one number", async () => {
+    const twin = await addLink("Twin", "10");
+    expect(twin.statusCode).toBe(400);
+    expect(twin.json().error.fields.monitorId).toContain("Another link");
+    const csv = (rows: string) => parseCsv(`Title,Provider,MonitorID\n${rows}`);
+    const { importLinks } = await import("@/features/isp/import.js");
+    const { systemContext } = await import("@/core/daily-log.js");
+    const load = (rows: string) => importLinks(systemContext(COMPANY), COMPANY, "Any", csv(rows));
+    expect((await load("Twin,Jio,10")).problems).toHaveLength(1);
+    expect((await load("One,Jio,30\nTwo,Jio,30")).problems).toHaveLength(2);
+    expect((await load("One,Jio,30\nTwo,Jio,31")).created).toBe(2);
+
+    // Two that had it before this was asked: neither is guessed at.
+    await db.update(ispLinks).set({ monitorId: "10" }).where(eq(ispLinks.name, "One"));
+    expect((await shared(beat(10, 0))).json().recorded).toBe(false);
+    expect((await setup()).waiting).toMatchObject([{ monitorId: "10", clash: true }]);
+    expect(await db.select().from(ispEvents)).toHaveLength(0);
+  });
+
+  it("is only for somebody who may manage webhooks", async () => {
+    expect((await as(editor, "GET", "/isp/webhook")).statusCode).toBe(403);
+    expect((await as(editor, "POST", "/isp/webhook")).statusCode).toBe(403);
+    expect((await as(editor, "DELETE", "/isp/webhook")).statusCode).toBe(403);
+  });
+
+  it("is not for somebody kept to some of the sites", async () => {
+    const { sharedWebhook, makeSharedWebhook, revokeSharedWebhook } =
+      await import("@/features/isp/service.js");
+    const { systemContext } = await import("@/core/daily-log.js");
+    const ctx = { ...systemContext(COMPANY), isSuperadmin: false, locationIds: [linkId] };
+    for (const act of [sharedWebhook, makeSharedWebhook, revokeSharedWebhook]) {
+      await expect(act(ctx, COMPANY)).rejects.toMatchObject({ statusCode: 403 });
+    }
   });
 });
 

@@ -6,8 +6,10 @@ import type {
   IspEvent,
   IspLink,
   IspOutage,
+  IspSharedWebhook,
   IspSummary,
   IspWebhook,
+  MatchMonitor,
   RecordSignal,
   SaveIspLink,
   SaveIspWebhook,
@@ -39,6 +41,11 @@ export const replaceSecret = (linkId: string, id: string) =>
   http.post<IspWebhook>(`${hooks(linkId)}/${id}/secret`);
 export const revokeWebhook = (linkId: string, id: string) =>
   http.delete<null>(`${hooks(linkId)}/${id}`);
+export const fetchSharedWebhook = () => http.get<IspSharedWebhook>("/isp/webhook");
+export const makeSharedWebhook = () => http.post<Omit<IspWebhook, "id">>("/isp/webhook");
+export const revokeSharedWebhook = () => http.delete<null>("/isp/webhook");
+export const matchMonitor = (input: MatchMonitor) =>
+  http.post<null>("/isp/webhook/monitors", input);
 /** The whole address a monitoring tool calls. */
 export const webhookUrl = (path: string) => `${window.location.origin}${API_BASE}${path}`;
 

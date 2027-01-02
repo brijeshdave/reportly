@@ -7,6 +7,7 @@ import {
   saveIspLinkSchema,
 } from "@reportly/shared";
 
+import { systemContext } from "@/core/daily-log.js";
 import type { RowProblem } from "@/core/spreadsheet/index.js";
 import { type LinkParseResult, type ParsedLinkRow, readDay } from "@/features/isp/import-parse.js";
 import * as repo from "@/features/isp/repo.js";
@@ -33,7 +34,13 @@ export async function importLinks(
   const failed = [...problems];
   const sites = await repo.sitesOf(ctx, companyId);
   const existing = await repo.listLinks(ctx, companyId);
-  const work: { id: string | null; values: repo.LinkValues; ended: boolean }[] = [];
+  const work: {
+    line: number;
+    id: string | null;
+    values: repo.LinkValues;
+    ended: boolean;
+    newMonitor: boolean;
+  }[] = [];
 
   for (const row of mine) {
     const say = (message: string) => failed.push({ line: row.line, message });
@@ -55,13 +62,31 @@ export async function importLinks(
     }
     const { credentials, ...values } = parsed.data;
     work.push({
+      line: row.line,
       id: before?.id ?? null,
       values: {
         ...values,
         credentialsSealed: reseal(before?.credentialsSealed ?? null, credentials),
       },
       ended: before?.status === "active" && values.status === "discontinued",
+      newMonitor:
+        values.monitorId !== null &&
+        (values.monitorId !== before?.monitorId || before.status !== "active"),
     });
+  }
+  // Every site's, seen or not, as the shared webhook looks through them all.
+  const changing = new Set(work.map((w) => w.id));
+  const numbers = [
+    ...(await repo.listLinks(systemContext(companyId), companyId)).filter(
+      (l) => !changing.has(l.id),
+    ),
+    ...work.map((w) => w.values),
+  ].filter((l) => l.status === "active");
+  for (const { line, values, newMonitor } of work) {
+    if (!newMonitor || values.status !== "active") continue;
+    if (numbers.filter((l) => l.monitorId === values.monitorId).length > 1) {
+      failed.push({ line, message: `Another link has the MonitorID "${values.monitorId}"` });
+    }
   }
   if (failed.length > 0) {
     failed.sort((a, b) => a.line - b.line);

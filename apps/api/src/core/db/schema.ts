@@ -2363,6 +2363,35 @@ export const ispWebhooks = pgTable(
   (t) => [uniqueIndex("isp_webhooks_name_unique").on(t.linkId, sql`lower(${t.name})`)],
 );
 
+/** The one webhook that may report on any of a company's links, by monitor number. */
+export const ispSharedWebhooks = pgTable("isp_shared_webhooks", {
+  companyId: uuid("company_id")
+    .primaryKey()
+    .references(() => companies.id, { onDelete: "cascade" }),
+  /** A SHA-256 of the secret, as in `isp_webhooks`. */
+  hash: text("hash").notNull(),
+  setAt: timestamp("set_at", { withTimezone: true }).notNull().defaultNow(),
+  lastHeardAt: timestamp("last_heard_at", { withTimezone: true }),
+  ...timestamps,
+});
+
+/** Monitors the shared webhook spoke of that no link has, and the last thing each said. */
+export const ispWaitingMonitors = pgTable(
+  "isp_waiting_monitors",
+  {
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    monitorId: text("monitor_id").notNull(),
+    name: text("name"),
+    state: text("state").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull(),
+    message: text("message"),
+    ...timestamps,
+  },
+  (t) => [primaryKey({ name: "isp_waiting_monitors_pk", columns: [t.companyId, t.monitorId] })],
+);
+
 /** Each change of a link's state. The same thing said again only adds to `repeats`. */
 export const ispEvents = pgTable(
   "isp_events",

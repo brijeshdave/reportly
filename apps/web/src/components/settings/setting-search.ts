@@ -89,6 +89,13 @@ const ELSEWHERE: Omit<SettingHit, "id">[] = [
     permission: PERMISSIONS.DEVICE_SYNC_MANAGE,
   },
   {
+    label: "Shared webhook for internet links",
+    where: "Internet links › Setup",
+    words: "isp uptime kuma monitor notification secret",
+    target: { to: "/isp", tab: "setup" },
+    permission: PERMISSIONS.ISP_WEBHOOKS,
+  },
+  {
     label: "Internet link alerts",
     where: "Internet links › Setup",
     words: "isp outage webhook expiry sr",

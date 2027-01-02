@@ -372,6 +372,13 @@
       "when": 1786791600043,
       "tag": "0052_device_model_counter_set",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1786791600044,
+      "tag": "0053_isp_shared_webhook",
+      "breakpoints": true
     }
   ]
 }
